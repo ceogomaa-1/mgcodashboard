@@ -4,6 +4,32 @@ import { requireRealEstateClient } from "@/lib/listings/realEstate";
 
 const BUCKET = "listing-uploads";
 
+function extractCaption(payload: unknown): string | null {
+  const keys = new Set(["caption", "marketing_caption", "listing_caption", "social_caption"]);
+  const queue: unknown[] = [payload];
+  const visited = new Set<object>();
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object") continue;
+    if (visited.has(current as object)) continue;
+    visited.add(current as object);
+
+    if (Array.isArray(current)) {
+      for (const item of current) queue.push(item);
+      continue;
+    }
+
+    const record = current as Record<string, unknown>;
+    for (const [key, value] of Object.entries(record)) {
+      if (keys.has(key) && typeof value === "string" && value.trim()) return value.trim();
+      if (value && typeof value === "object") queue.push(value);
+    }
+  }
+
+  return null;
+}
+
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const guard = await requireRealEstateClient();
   if ("error" in guard) {
@@ -49,6 +75,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     };
   });
 
+  const resolvedCaption = listing.caption || extractCaption(listing.n8n_response);
+
   return NextResponse.json(
     {
       listing: {
@@ -56,7 +84,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
         status: listing.status,
         created_at: listing.created_at,
         address: listing.address,
-        caption: listing.caption,
+        caption: resolvedCaption,
       },
       files,
     },

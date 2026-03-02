@@ -30,28 +30,28 @@ async function uploadToStorage(path: string, file: File) {
 }
 
 function extractCaption(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
-  const parsed = payload as {
-    caption?: unknown;
-    marketing_caption?: unknown;
-    listing_caption?: unknown;
-    social_caption?: unknown;
-    result?: { caption?: unknown; marketing_caption?: unknown };
-    data?: { caption?: unknown; marketing_caption?: unknown };
-  };
-  const candidates = [
-    parsed.caption,
-    parsed.marketing_caption,
-    parsed.listing_caption,
-    parsed.social_caption,
-    parsed.result?.caption,
-    parsed.result?.marketing_caption,
-    parsed.data?.caption,
-    parsed.data?.marketing_caption,
-  ];
-  for (const value of candidates) {
-    if (typeof value === "string" && value.trim()) return value.trim();
+  const keys = new Set(["caption", "marketing_caption", "listing_caption", "social_caption"]);
+  const queue: unknown[] = [payload];
+  const visited = new Set<object>();
+
+  while (queue.length) {
+    const current = queue.shift();
+    if (!current || typeof current !== "object") continue;
+    if (visited.has(current as object)) continue;
+    visited.add(current as object);
+
+    if (Array.isArray(current)) {
+      for (const item of current) queue.push(item);
+      continue;
+    }
+
+    const record = current as Record<string, unknown>;
+    for (const [key, value] of Object.entries(record)) {
+      if (keys.has(key) && typeof value === "string" && value.trim()) return value.trim();
+      if (value && typeof value === "object") queue.push(value);
+    }
   }
+
   return null;
 }
 
