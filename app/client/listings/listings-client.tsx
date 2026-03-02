@@ -315,7 +315,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                 <div className="text-lg font-semibold">Previous Uploads</div>
                 <div className="text-sm opacity-70">Listings for this client</div>
               </div>
-              <Button variant="secondary" onClick={loadListings}>
+              <Button variant="secondary" onClick={() => void loadListings()}>
                 Refresh
               </Button>
             </div>
