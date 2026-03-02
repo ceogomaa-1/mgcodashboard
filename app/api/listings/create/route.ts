@@ -33,17 +33,21 @@ function extractCaption(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
   const parsed = payload as {
     caption?: unknown;
+    marketing_caption?: unknown;
     listing_caption?: unknown;
     social_caption?: unknown;
-    result?: { caption?: unknown };
-    data?: { caption?: unknown };
+    result?: { caption?: unknown; marketing_caption?: unknown };
+    data?: { caption?: unknown; marketing_caption?: unknown };
   };
   const candidates = [
     parsed.caption,
+    parsed.marketing_caption,
     parsed.listing_caption,
     parsed.social_caption,
     parsed.result?.caption,
+    parsed.result?.marketing_caption,
     parsed.data?.caption,
+    parsed.data?.marketing_caption,
   ];
   for (const value of candidates) {
     if (typeof value === "string" && value.trim()) return value.trim();

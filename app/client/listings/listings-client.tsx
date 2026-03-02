@@ -70,10 +70,15 @@ export default function ListingsClient({ client }: ListingsClientProps) {
   const [activeLoading, setActiveLoading] = useState(false);
   const [activeError, setActiveError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [submitProgress, setSubmitProgress] = useState(0);
+  const [submitStage, setSubmitStage] = useState<string | null>(null);
 
-  async function loadListings() {
-    setLoading(true);
-    setLoadError(null);
+  async function loadListings(opts?: { silent?: boolean }) {
+    const silent = !!opts?.silent;
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
 
     try {
       const res = await fetch("/api/listings/list", { cache: "no-store" });
@@ -81,16 +86,16 @@ export default function ListingsClient({ client }: ListingsClientProps) {
         const text = await res.text();
         setLoadError(text || `Failed (${res.status})`);
         setListings([]);
-        setLoading(false);
+        if (!silent) setLoading(false);
         return;
       }
       const json = await res.json();
       setListings(Array.isArray(json?.listings) ? json.listings : []);
-      setLoading(false);
+      if (!silent) setLoading(false);
     } catch (e: unknown) {
       setLoadError(getErrorMessage(e) || "Failed to load listings.");
       setListings([]);
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
@@ -101,35 +106,77 @@ export default function ListingsClient({ client }: ListingsClientProps) {
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    const hasProcessing = listings.some((l) => l.status === "processing");
+    if (!hasProcessing) return;
+    const interval = setInterval(() => {
+      void loadListings({ silent: true });
+    }, 10000);
+    return () => clearInterval(interval);
+  }, [listings]);
+
+  function submitWithProgress(formData: FormData, onProgress: (percent: number) => void) {
+    return new Promise<{ ok: boolean; status: number; text: string }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/listings/create");
+
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable) return;
+        const percent = Math.max(1, Math.min(95, Math.round((event.loaded / event.total) * 100)));
+        onProgress(percent);
+      };
+
+      xhr.onload = () => {
+        resolve({
+          ok: xhr.status >= 200 && xhr.status < 300,
+          status: xhr.status,
+          text: xhr.responseText || "",
+        });
+      };
+      xhr.onerror = () => reject(new Error("Upload request failed."));
+      xhr.send(formData);
+    });
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
     setUploadError(null);
     setUploadSuccess(null);
+    setSubmitProgress(1);
+    setSubmitStage("Uploading files...");
 
     const form = e.currentTarget;
     const formData = new FormData(form);
 
     try {
-      const res = await fetch("/api/listings/create", {
-        method: "POST",
-        body: formData,
-      });
+      const res = await submitWithProgress(formData, setSubmitProgress);
+      setSubmitProgress(96);
+      setSubmitStage("Processing listing with AI...");
 
-      const text = await res.text();
       if (!res.ok) {
-        setUploadError(text || `Failed (${res.status})`);
+        setUploadError(res.text || `Failed (${res.status})`);
+        setSubmitProgress(0);
+        setSubmitStage(null);
         setSubmitting(false);
         return;
       }
 
+      setSubmitProgress(100);
+      setSubmitStage("Done");
       setUploadSuccess("Listing uploaded.");
       form.reset();
       await loadListings();
+      setTimeout(() => {
+        setSubmitProgress(0);
+        setSubmitStage(null);
+      }, 700);
       setSubmitting(false);
     } catch (err: unknown) {
       setUploadError(getErrorMessage(err) || "Upload failed.");
+      setSubmitProgress(0);
+      setSubmitStage(null);
       setSubmitting(false);
     }
   }
@@ -240,6 +287,20 @@ export default function ListingsClient({ client }: ListingsClientProps) {
               ) : null}
               {uploadSuccess ? (
                 <div className="text-sm text-emerald-300">{uploadSuccess}</div>
+              ) : null}
+              {submitting ? (
+                <div>
+                  <div className="flex items-center justify-between text-xs opacity-80">
+                    <span>{submitStage || "Uploading..."}</span>
+                    <span>{submitProgress}%</span>
+                  </div>
+                  <div className="mt-2 h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-300"
+                      style={{ width: `${submitProgress}%` }}
+                    />
+                  </div>
+                </div>
               ) : null}
 
               <Button type="submit" disabled={submitting}>
