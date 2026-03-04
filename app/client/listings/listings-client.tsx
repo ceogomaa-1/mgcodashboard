@@ -52,11 +52,15 @@ function formatDate(value: string) {
 }
 
 function statusPill(status?: string | null) {
-  const s = (status || "uploaded").toLowerCase();
-  if (s === "approved" || s === "published") return "bg-emerald-500/10 text-emerald-300 border-emerald-400/20";
-  if (s === "processing") return "bg-amber-500/10 text-amber-300 border-amber-400/20";
-  if (s === "error") return "bg-red-500/10 text-red-300 border-red-400/20";
-  return "bg-white/5 text-white/80 border-white/10";
+  const s = (status || "").toLowerCase();
+  if (s === "upload_successful")
+    return "bg-emerald-500/10 text-emerald-300 border-emerald-400/20";
+  return "bg-slate-500/10 text-slate-300 border-slate-400/20";
+}
+
+function statusLabel(status?: string | null) {
+  const s = (status || "").toLowerCase();
+  return s === "upload_successful" ? "upload successful" : "on review";
 }
 
 export default function ListingsClient({ client }: ListingsClientProps) {
@@ -107,8 +111,8 @@ export default function ListingsClient({ client }: ListingsClientProps) {
   }, []);
 
   useEffect(() => {
-    const hasProcessing = listings.some((l) => l.status === "processing");
-    if (!hasProcessing) return;
+    const hasReview = listings.some((l) => statusLabel(l.status) === "on review");
+    if (!hasReview) return;
     const interval = setInterval(() => {
       void loadListings({ silent: true });
     }, 10000);
@@ -343,7 +347,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                         <td className="py-3 pr-3">{l.address || "—"}</td>
                         <td className="py-3 pr-3">
                           <span className={`rounded-full border px-2 py-1 text-xs ${statusPill(l.status)}`}>
-                            {l.status || "uploaded"}
+                            {statusLabel(l.status)}
                           </span>
                         </td>
                         <td className="py-3 pr-3">{formatDate(l.created_at)}</td>
@@ -444,8 +448,8 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                 <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
                   <div className="text-sm uppercase tracking-wide opacity-60">New Listing Caption</div>
                   <div className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-white/90">
-                    {activeListing.listing.caption ||
-                      "Caption is not ready yet. The n8n workflow may still be processing."}
+                    Your Caption is delivered to your MG&CO Telegram bot, open telegram for more
+                    information, or if you didn&apos;t find it please contact support.
                   </div>
                 </div>
               </>
