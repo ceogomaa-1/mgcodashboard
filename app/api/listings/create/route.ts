@@ -86,7 +86,7 @@ export async function POST(req: Request) {
 
   const { data: listing, error: lErr } = await supabaseAdmin
     .from("listings")
-    .insert({ id: listingId, client_id: guard.client.id, status: "on_review" })
+    .insert({ id: listingId, client_id: guard.client.id, status: "processing" })
     .select("id,client_id,status,created_at")
     .single();
 
@@ -108,7 +108,7 @@ export async function POST(req: Request) {
       uploadedPaths.push({ path: photoPath, type: "photo" });
     }
   } catch (err: unknown) {
-    await supabaseAdmin.from("listings").update({ status: "on_review" }).eq("id", listingId);
+    await supabaseAdmin.from("listings").update({ status: "processing" }).eq("id", listingId);
     return NextResponse.json({ error: getErrorMessage(err) || "Upload failed." }, { status: 500 });
   }
 
@@ -122,7 +122,7 @@ export async function POST(req: Request) {
     );
 
     if (aErr) {
-      await supabaseAdmin.from("listings").update({ status: "on_review" }).eq("id", listingId);
+      await supabaseAdmin.from("listings").update({ status: "processing" }).eq("id", listingId);
       return NextResponse.json({ error: aErr.message }, { status: 500 });
     }
   }
@@ -179,7 +179,7 @@ export async function POST(req: Request) {
       await supabaseAdmin
         .from("listings")
         .update({
-          status: "on_review",
+          status: "processing",
           n8n_response: n8nResponse,
         })
         .eq("id", listingId);
@@ -197,7 +197,7 @@ export async function POST(req: Request) {
     await supabaseAdmin
       .from("listings")
       .update({
-        status: "upload_successful",
+        status: "draft_ready",
         caption,
         n8n_response: n8nResponse,
       })
@@ -212,7 +212,7 @@ export async function POST(req: Request) {
     await supabaseAdmin
       .from("listings")
       .update({
-        status: "on_review",
+        status: "processing",
       })
       .eq("id", listingId);
     await supabaseAdmin.from("listing_logs").insert({

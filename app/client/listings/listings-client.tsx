@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { createClient } from "@/lib/supabase/client";
 
 type ListingRow = {
   id: string;
@@ -53,17 +54,18 @@ function formatDate(value: string) {
 
 function statusPill(status?: string | null) {
   const s = (status || "").toLowerCase();
-  if (s === "upload_successful")
+  if (s === "upload_successful" || s === "draft_ready")
     return "bg-emerald-500/10 text-emerald-300 border-emerald-400/20";
   return "bg-slate-500/10 text-slate-300 border-slate-400/20";
 }
 
 function statusLabel(status?: string | null) {
   const s = (status || "").toLowerCase();
-  return s === "upload_successful" ? "upload successful" : "on review";
+  return s === "upload_successful" || s === "draft_ready" ? "upload successful" : "on review";
 }
 
 export default function ListingsClient({ client }: ListingsClientProps) {
+  const supabase = useMemo(() => createClient(), []);
   const [listings, setListings] = useState<ListingRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -119,29 +121,6 @@ export default function ListingsClient({ client }: ListingsClientProps) {
     return () => clearInterval(interval);
   }, [listings]);
 
-  function submitWithProgress(formData: FormData, onProgress: (percent: number) => void) {
-    return new Promise<{ ok: boolean; status: number; text: string }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/listings/create");
-
-      xhr.upload.onprogress = (event) => {
-        if (!event.lengthComputable) return;
-        const percent = Math.max(1, Math.min(95, Math.round((event.loaded / event.total) * 100)));
-        onProgress(percent);
-      };
-
-      xhr.onload = () => {
-        resolve({
-          ok: xhr.status >= 200 && xhr.status < 300,
-          status: xhr.status,
-          text: xhr.responseText || "",
-        });
-      };
-      xhr.onerror = () => reject(new Error("Upload request failed."));
-      xhr.send(formData);
-    });
-  }
-
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting) return;
@@ -149,18 +128,106 @@ export default function ListingsClient({ client }: ListingsClientProps) {
     setUploadError(null);
     setUploadSuccess(null);
     setSubmitProgress(1);
-    setSubmitStage("Uploading files...");
+    setSubmitStage("Initializing upload...");
 
     const form = e.currentTarget;
-    const formData = new FormData(form);
+    const mlsInput = form.elements.namedItem("mlsFile") as HTMLInputElement | null;
+    const photosInput = form.elements.namedItem("photos") as HTMLInputElement | null;
+    const mlsFile = mlsInput?.files?.[0];
+    const photos = Array.from(photosInput?.files || []);
+    if (!mlsFile) {
+      setUploadError("MLS file is required.");
+      setSubmitting(false);
+      setSubmitProgress(0);
+      setSubmitStage(null);
+      return;
+    }
 
     try {
-      const res = await submitWithProgress(formData, setSubmitProgress);
-      setSubmitProgress(96);
-      setSubmitStage("Processing listing with AI...");
+      const initRes = await fetch("/api/listings/init", { method: "POST" });
+      if (!initRes.ok) {
+        const text = await initRes.text();
+        setUploadError(text || `Failed (${initRes.status})`);
+        setSubmitProgress(0);
+        setSubmitStage(null);
+        setSubmitting(false);
+        return;
+      }
+      const initJson = await initRes.json();
+      const listingId = initJson?.listing?.id as string | undefined;
+      if (!listingId) {
+        setUploadError("Failed to initialize listing.");
+        setSubmitProgress(0);
+        setSubmitStage(null);
+        setSubmitting(false);
+        return;
+      }
 
-      if (!res.ok) {
-        setUploadError(res.text || `Failed (${res.status})`);
+      const uploadFiles = [
+        { id: `mls-${Date.now()}`, role: "mls" as const, file: mlsFile },
+        ...photos.map((file, index) => ({
+          id: `photo-${index}-${Date.now()}`,
+          role: "photo" as const,
+          file,
+        })),
+      ];
+
+      setSubmitStage("Preparing secure upload links...");
+      setSubmitProgress(5);
+      const urlsRes = await fetch("/api/listings/upload-urls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          listingId,
+          files: uploadFiles.map((u) => ({
+            id: u.id,
+            role: u.role,
+            name: u.file.name,
+            mimeType: u.file.type,
+          })),
+        }),
+      });
+      if (!urlsRes.ok) {
+        const text = await urlsRes.text();
+        setUploadError(text || `Failed (${urlsRes.status})`);
+        setSubmitProgress(0);
+        setSubmitStage(null);
+        setSubmitting(false);
+        return;
+      }
+      const urlsJson = await urlsRes.json();
+      const uploads = Array.isArray(urlsJson?.uploads) ? urlsJson.uploads : [];
+      const byId = new Map<string, { id: string; role: "mls" | "photo"; path: string; token: string }>();
+      for (const upload of uploads) byId.set(upload.id, upload);
+
+      let doneCount = 0;
+      const totalCount = uploadFiles.length;
+      const assets: { path: string; file_type: "mls" | "photo" }[] = [];
+      setSubmitStage("Uploading files to cloud storage...");
+      for (const item of uploadFiles) {
+        const signed = byId.get(item.id);
+        if (!signed) throw new Error("Missing signed upload URL.");
+
+        const { error } = await supabase.storage
+          .from("listing-uploads")
+          .uploadToSignedUrl(signed.path, signed.token, item.file);
+        if (error) throw new Error(error.message);
+
+        assets.push({ path: signed.path, file_type: signed.role });
+        doneCount += 1;
+        const percent = 5 + Math.round((doneCount / totalCount) * 85);
+        setSubmitProgress(Math.min(95, percent));
+      }
+
+      setSubmitStage("Running automation workflow...");
+      const finalizeRes = await fetch("/api/listings/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listingId, assets }),
+      });
+      if (!finalizeRes.ok) {
+        const text = await finalizeRes.text();
+        setUploadError(text || `Failed (${finalizeRes.status})`);
         setSubmitProgress(0);
         setSubmitStage(null);
         setSubmitting(false);
