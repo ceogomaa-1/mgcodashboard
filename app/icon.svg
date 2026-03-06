@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#000000" />
+  <line x1="28" y1="228" x2="456" y2="228" stroke="#f5f5f5" stroke-width="4" />
+  <text
+    x="256"
+    y="303"
+    fill="#f5f5f5"
+    font-family="Georgia, Times New Roman, serif"
+    font-size="86"
+    text-anchor="middle"
+    letter-spacing="1"
+  >
+    MG &amp; CO.
+  </text>
+  <line x1="170" y1="336" x2="342" y2="336" stroke="#f5f5f5" stroke-width="5" />
+  <text
+    x="256"
+    y="365"
+    fill="#f5f5f5"
+    font-family="Georgia, Times New Roman, serif"
+    font-size="32"
+    text-anchor="middle"
+  >
+    AI TECHNOLOGIES.
+  </text>
+</svg>
