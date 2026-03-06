@@ -1,63 +1,80 @@
 import Link from 'next/link';
-import { Briefcase, Store } from 'lucide-react';
+import { Briefcase, ChevronRight, Store } from 'lucide-react';
+import HeroFuturistic from '@/components/ui/hero-futuristic';
+import AtlasSplineSection from '@/components/ui/atlas-spline-section';
+
+const portals = [
+  {
+    href: '/techops/login',
+    icon: Briefcase,
+    iconBg: 'bg-red-500/15',
+    iconColor: 'text-red-300',
+    glow: 'group-hover:shadow-[0_0_40px_rgba(239,68,68,0.35)]',
+    title: 'TechOps Portal',
+    subtitle: 'For MG&CO technical team members',
+    bullets: ['Manage client accounts', 'Configure integrations', 'Handle support tickets'],
+  },
+  {
+    href: '/client/login',
+    icon: Store,
+    iconBg: 'bg-emerald-500/15',
+    iconColor: 'text-emerald-300',
+    glow: 'group-hover:shadow-[0_0_40px_rgba(16,185,129,0.35)]',
+    title: 'Client Dashboard',
+    subtitle: 'For business owners',
+    bullets: ['View call analytics', 'Manage bookings', 'Track billing & ROI'],
+  },
+];
 
 export default function Home() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4">
-      <div className="w-full max-w-4xl">
-        <div className="text-center mb-12">
-          <h1 className="text-5xl font-bold text-white mb-4">
-            MG&CO Dashboard
-          </h1>
-          <p className="text-slate-400 text-lg">
-            Choose your portal to continue
-          </p>
-        </div>
+    <main className="bg-[#030303] text-white">
+      <HeroFuturistic />
+      <AtlasSplineSection />
 
-        <div className="grid md:grid-cols-2 gap-8">
-          <Link href="/techops/login">
-            <div className="cursor-pointer hover:scale-105 transition-all duration-300 border-2 border-slate-700 hover:border-blue-500 bg-slate-800/50 backdrop-blur rounded-lg p-8">
-              <div className="text-center pb-8 pt-4">
-                <div className="mx-auto mb-6 w-20 h-20 bg-blue-500/10 rounded-full flex items-center justify-center">
-                  <Briefcase className="w-10 h-10 text-blue-500" />
-                </div>
-                <h2 className="text-3xl text-white mb-3 font-bold">
-                  TechOps Portal
-                </h2>
-                <p className="text-slate-400 text-base mb-6">
-                  For MG&CO technical team members
-                </p>
-                <ul className="text-slate-300 space-y-2 text-sm">
-                  <li>✓ Manage client accounts</li>
-                  <li>✓ Configure integrations</li>
-                  <li>✓ Handle support tickets</li>
-                </ul>
-              </div>
-            </div>
-          </Link>
+      <section className="relative px-4 pb-16 pt-10 md:px-8 md:pb-24">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_0%,rgba(239,68,68,0.16),transparent_45%),radial-gradient(circle_at_80%_100%,rgba(16,185,129,0.14),transparent_45%)]" />
+        <div className="relative mx-auto w-full max-w-7xl">
+          <div className="mb-12 text-center">
+            <h2 className="text-4xl font-black tracking-tight md:text-6xl">MG&CO Dashboard</h2>
+            <p className="mt-3 text-base text-neutral-300 md:text-xl">Choose your portal to continue</p>
+          </div>
 
-          <Link href="/client/login">
-            <div className="cursor-pointer hover:scale-105 transition-all duration-300 border-2 border-slate-700 hover:border-green-500 bg-slate-800/50 backdrop-blur rounded-lg p-8">
-              <div className="text-center pb-8 pt-4">
-                <div className="mx-auto mb-6 w-20 h-20 bg-green-500/10 rounded-full flex items-center justify-center">
-                  <Store className="w-10 h-10 text-green-500" />
-                </div>
-                <h2 className="text-3xl text-white mb-3 font-bold">
-                  Client Dashboard
-                </h2>
-                <p className="text-slate-400 text-base mb-6">
-                  For business owners
-                </p>
-                <ul className="text-slate-300 space-y-2 text-sm">
-                  <li>✓ View call analytics</li>
-                  <li>✓ Manage bookings</li>
-                  <li>✓ Track billing & ROI</li>
-                </ul>
-              </div>
-            </div>
-          </Link>
+          <div className="grid gap-6 md:grid-cols-2 md:gap-8">
+            {portals.map((portal) => {
+              const Icon = portal.icon;
+              return (
+                <Link
+                  key={portal.href}
+                  href={portal.href}
+                  className={`group relative overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-b from-zinc-900/95 via-zinc-950/95 to-black p-8 transition-all duration-500 hover:-translate-y-1 hover:border-white/40 ${portal.glow}`}
+                >
+                  <div className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.12),transparent_55%)]" />
+                  <div className="relative z-10">
+                    <div className={`mb-6 inline-flex h-16 w-16 items-center justify-center rounded-xl ${portal.iconBg}`}>
+                      <Icon className={`h-8 w-8 ${portal.iconColor}`} />
+                    </div>
+                    <h3 className="text-3xl font-extrabold tracking-tight">{portal.title}</h3>
+                    <p className="mt-2 text-neutral-300">{portal.subtitle}</p>
+                    <ul className="mt-6 space-y-2 text-neutral-200">
+                      {portal.bullets.map((bullet) => (
+                        <li key={bullet} className="flex items-center gap-2">
+                          <span className="text-red-300">✓</span>
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-7 inline-flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-white/80 transition-colors group-hover:text-white">
+                      Enter Portal
+                      <ChevronRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
