@@ -92,8 +92,9 @@ const Scene = () => {
     const uProgress = uniform(0);
     const strength = 0.01;
     const tDepthMap = texture(depthMap);
+    const depth = tDepthMap.r;
 
-    const tMap = texture(rawMap, uv().add(tDepthMap.r.mul(uPointer).mul(strength)));
+    const tMap = texture(rawMap, uv().add(depth.mul(uPointer).mul(strength)));
     const aspect = float(WIDTH).div(HEIGHT);
     const tUv = vec2(uv().x.mul(aspect), uv().y);
     const tiling = vec2(120.0);
@@ -101,7 +102,7 @@ const Scene = () => {
     const brightness = mx_cell_noise_float(tUv.mul(tiling).div(2));
     const dist = float(tiledUv.length());
     const dot = float(smoothstep(0.5, 0.49, dist)).mul(brightness);
-    const flow = oneMinus(smoothstep(0, 0.02, abs(tDepthMap.sub(uProgress))));
+    const flow = oneMinus(smoothstep(0, 0.02, abs(depth.sub(uProgress))));
     const mask = dot.mul(flow).mul(vec3(10, 0, 0));
     const final = blendScreen(tMap, mask);
 
