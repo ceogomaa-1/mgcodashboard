@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ClientPanel, ClientReveal, ClientShell, clientButtonClass } from '@/components/client/client-theme';
 import {
   Calendar,
   CheckCircle,
@@ -158,9 +159,9 @@ export default function ClientCalendarPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0A0A0A] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-emerald-500 animate-spin" />
-      </div>
+      <ClientShell contentClassName="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-white/80" />
+      </ClientShell>
     );
   }
 
@@ -171,46 +172,49 @@ export default function ClientCalendarPage() {
   const hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A]">
-      <div className="border-b border-white/5 bg-black/40 backdrop-blur-xl sticky top-0 z-50">
-        <div className="container mx-auto px-6 py-4 flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-white">Calendar</h1>
-            <p className="text-gray-500 text-sm">{client?.business_name}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Link href="/client/dashboard">
-              <Button variant="outline" className="border-white/10 bg-white/5 text-gray-300 hover:text-white hover:bg-white/10">
-                Back
-              </Button>
-            </Link>
+    <ClientShell>
+      <ClientReveal>
+        <div className="sticky top-0 z-50">
+          <ClientPanel className="px-6 py-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h1 className="client-display text-3xl font-semibold text-white">Calendar</h1>
+                <p className="text-sm text-slate-300/58">{client?.business_name}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Link href="/client/dashboard">
+                  <Button className={clientButtonClass()}>
+                    Back
+                  </Button>
+                </Link>
 
-            <Button
-              onClick={refreshNow}
-              variant="outline"
-              className="border-white/10 bg-white/5 text-gray-300 hover:text-white hover:bg-white/10"
-              disabled={!client.integrations?.google_calendar_connected || refreshing}
-            >
-              {refreshing ? (
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-              ) : (
-                <RefreshCw className="w-4 h-4 mr-2" />
-              )}
-              Refresh
-            </Button>
+                <Button
+                  onClick={refreshNow}
+                  className={clientButtonClass()}
+                  disabled={!client.integrations?.google_calendar_connected || refreshing}
+                >
+                  {refreshing ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4 mr-2" />
+                  )}
+                  Refresh
+                </Button>
 
-            <form action="/auth/signout" method="post">
-              <Button variant="outline" className="border-white/10 bg-white/5 text-gray-300 hover:text-white hover:bg-white/10">
-                <LogOut className="w-4 h-4 mr-2" />
-                Logout
-              </Button>
-            </form>
-          </div>
+                <form action="/auth/signout" method="post">
+                  <Button className={clientButtonClass("ghost")}>
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Logout
+                  </Button>
+                </form>
+              </div>
+            </div>
+          </ClientPanel>
         </div>
-      </div>
+      </ClientReveal>
 
-      <div className="container mx-auto px-6 py-8 space-y-6">
-        <Card className="border-white/5 bg-white/[0.02]">
+      <ClientReveal delay={0.1} className="mt-6">
+        <Card className="border-white/10 bg-white/[0.04] shadow-[22px_22px_52px_rgba(5,8,15,0.32),inset_1px_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl">
           <CardHeader>
             <div className="flex items-center justify-between">
               <CardTitle className="text-white text-lg font-medium flex items-center gap-2">
@@ -219,12 +223,12 @@ export default function ClientCalendarPage() {
               </CardTitle>
 
               {client.integrations?.google_calendar_connected ? (
-                <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                <Badge className="border-emerald-300/20 bg-emerald-400/10 text-emerald-100">
                   <CheckCircle className="w-3 h-3 mr-1" />
                   Connected
                 </Badge>
               ) : (
-                <Button onClick={connectGoogleCalendar} size="sm" className="bg-emerald-500 hover:bg-emerald-600 text-white">
+                <Button onClick={connectGoogleCalendar} size="sm" className={clientButtonClass("primary")}>
                   Connect Calendar
                 </Button>
               )}
@@ -235,7 +239,7 @@ export default function ClientCalendarPage() {
             {!client.integrations?.google_calendar_connected ? (
               <div className="text-center py-10">
                 <p className="text-gray-400 mb-2">Connect your Google Calendar to view your bookings here.</p>
-                <Button onClick={connectGoogleCalendar} className="bg-emerald-500 hover:bg-emerald-600 text-white">
+                <Button onClick={connectGoogleCalendar} className={clientButtonClass("primary")}>
                   Connect Google Calendar
                 </Button>
               </div>
@@ -243,8 +247,7 @@ export default function ClientCalendarPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <Button
-                    variant="outline"
-                    className="border-white/10 bg-white/5 text-gray-300 hover:text-white hover:bg-white/10"
+                    className={clientButtonClass()}
                     onClick={() => {
                       const prev = new Date(currentWeek);
                       prev.setDate(prev.getDate() - 7);
@@ -260,8 +263,7 @@ export default function ClientCalendarPage() {
                   </div>
 
                   <Button
-                    variant="outline"
-                    className="border-white/10 bg-white/5 text-gray-300 hover:text-white hover:bg-white/10"
+                    className={clientButtonClass()}
                     onClick={() => {
                       const next = new Date(currentWeek);
                       next.setDate(next.getDate() + 7);
@@ -273,8 +275,8 @@ export default function ClientCalendarPage() {
                   </Button>
                 </div>
 
-                <div className="bg-white/[0.02] border border-white/5 rounded-lg overflow-hidden">
-                  <div className="grid grid-cols-8 border-b border-white/5 bg-white/[0.02]">
+                <div className="overflow-hidden rounded-[1.6rem] border border-white/10 bg-black/20">
+                  <div className="grid grid-cols-8 border-b border-white/10 bg-white/[0.04]">
                     <div className="p-2 text-center text-[10px] text-gray-500 font-medium border-r border-white/5">
                       Time
                     </div>
@@ -305,7 +307,7 @@ export default function ClientCalendarPage() {
                               {dayEvents.map(event => (
                                 <div
                                   key={event.id}
-                                  className="bg-emerald-500/20 border-l-2 border-emerald-400 rounded px-2 py-1 text-[10px] cursor-pointer hover:bg-emerald-500/30 transition-colors"
+                                  className="cursor-pointer rounded-[0.9rem] border border-white/10 bg-white/[0.09] px-2 py-1 text-[10px] transition-colors hover:bg-white/[0.14]"
                                 >
                                   <div className="text-white font-medium truncate">{event.summary}</div>
                                 </div>
@@ -321,7 +323,7 @@ export default function ClientCalendarPage() {
             )}
           </CardContent>
         </Card>
-      </div>
-    </div>
+      </ClientReveal>
+    </ClientShell>
   );
 }

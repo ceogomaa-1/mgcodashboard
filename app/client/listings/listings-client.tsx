@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import { ClientPanel, ClientReveal, ClientShell, clientButtonClass, clientInputClass } from "@/components/client/client-theme";
 
 type ListingRow = {
   id: string;
@@ -308,27 +309,29 @@ export default function ListingsClient({ client }: ListingsClientProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-black via-black to-emerald-950/60 text-white">
+    <ClientShell>
       <div className="mx-auto max-w-6xl px-6 py-10">
+        <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Real Estate Listings</h1>
-            <div className="mt-1 text-sm opacity-70">
+            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Real Estate Listings</h1>
+            <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "—"}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <Link href="/client/dashboard">
-              <Button variant="secondary">Back to Dashboard</Button>
+              <Button className={clientButtonClass()}>Back to Dashboard</Button>
             </Link>
           </div>
         </div>
+        </ClientReveal>
 
         <div className="mt-8 grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-white/5 p-6">
+          <ClientPanel className="lg:col-span-2 p-6">
             <div className="text-lg font-semibold">Upload New Listing</div>
-            <div className="text-sm opacity-70 mt-1">MLS file (PDF or CSV) + property photos</div>
+            <div className="mt-1 text-sm text-slate-300/62">MLS file (PDF or CSV) + property photos</div>
 
             <form className="mt-6 space-y-4" onSubmit={onSubmit}>
               <div>
@@ -338,7 +341,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                   type="file"
                   accept=".pdf,.csv,application/pdf,text/csv"
                   required
-                  className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-sm"
+                  className={`mt-2 w-full p-3 text-sm ${clientInputClass()}`}
                 />
               </div>
 
@@ -349,7 +352,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                   type="file"
                   accept="image/*"
                   multiple
-                  className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-sm"
+                  className={`mt-2 w-full p-3 text-sm ${clientInputClass()}`}
                 />
               </div>
 
@@ -365,7 +368,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                     <span>{submitStage || "Uploading..."}</span>
                     <span>{submitProgress}%</span>
                   </div>
-                  <div className="mt-2 h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
                     <div
                       className="h-full bg-emerald-400 transition-all duration-300"
                       style={{ width: `${submitProgress}%` }}
@@ -374,19 +377,19 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                 </div>
               ) : null}
 
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" disabled={submitting} className={clientButtonClass("primary")}>
                 {submitting ? "Uploading..." : "Submit"}
               </Button>
             </form>
-          </div>
+          </ClientPanel>
 
-          <div className="lg:col-span-3 rounded-2xl border border-white/10 bg-white/5 p-6">
+          <ClientPanel className="lg:col-span-3 p-6">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <div className="text-lg font-semibold">Previous Uploads</div>
-                <div className="text-sm opacity-70">Listings for this client</div>
+                <div className="text-sm text-slate-300/62">Listings for this client</div>
               </div>
-              <Button variant="secondary" onClick={() => void loadListings()}>
+              <Button className={clientButtonClass()} onClick={() => void loadListings()}>
                 Refresh
               </Button>
             </div>
@@ -420,19 +423,16 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                         <td className="py-3 pr-3">{formatDate(l.created_at)}</td>
                         <td className="py-3 pr-3">
                           <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => viewListing(l.id)}
-                              className="rounded-md border border-white/10 px-2 py-1 text-xs opacity-80 hover:opacity-100"
-                            >
+                            <button onClick={() => viewListing(l.id)} className={`${clientButtonClass()} px-3 py-1.5 text-xs`}>
                               View
                             </button>
-                            <button className="rounded-md border border-white/10 px-2 py-1 text-xs opacity-80 hover:opacity-100">
+                            <button className={`${clientButtonClass("ghost")} px-3 py-1.5 text-xs`}>
                               Re-run
                             </button>
                             <button
                               onClick={() => deleteListing(l.id)}
                               disabled={deletingId === l.id}
-                              className="rounded-md border border-white/10 px-2 py-1 text-xs opacity-80 hover:opacity-100 disabled:opacity-50"
+                              className={`${clientButtonClass("ghost")} px-3 py-1.5 text-xs disabled:opacity-50`}
                             >
                               {deletingId === l.id ? "Deleting..." : "Delete"}
                             </button>
@@ -444,13 +444,13 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                 </table>
               </div>
             )}
-          </div>
+          </ClientPanel>
         </div>
       </div>
 
       {(activeLoading || activeError || activeListing) && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-2xl border border-white/10 bg-[#090b0f] p-6">
+          <div className="w-full max-w-4xl max-h-[88vh] overflow-y-auto rounded-[2rem] border border-white/10 bg-[#090b0f]/90 p-6 shadow-[22px_22px_52px_rgba(5,8,15,0.42)] backdrop-blur-xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xl font-semibold">Listing Preview</div>
@@ -460,7 +460,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
               </div>
               <button
                 onClick={closeModal}
-                className="rounded-md border border-white/10 px-3 py-1 text-xs opacity-80 hover:opacity-100"
+                className={`${clientButtonClass()} px-3 py-1 text-xs`}
               >
                 Close
               </button>
@@ -479,7 +479,7 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                     return (
                       <div
                         key={file.id}
-                        className="rounded-xl border border-white/10 bg-black/30 p-3"
+                        className="rounded-[1.3rem] border border-white/10 bg-black/30 p-3"
                       >
                         <div className="text-xs uppercase opacity-60 mb-2">{file.file_type}</div>
                         {isImage ? (
@@ -524,6 +524,6 @@ export default function ListingsClient({ client }: ListingsClientProps) {
           </div>
         </div>
       )}
-    </div>
+    </ClientShell>
   );
 }

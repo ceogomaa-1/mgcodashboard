@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ClientReveal, ClientShell, clientButtonClass, clientInputClass } from "@/components/client/client-theme";
 import { Plus, Search, Phone, Calendar, UserRound } from "lucide-react";
 
 type HealthcareClient = {
@@ -174,28 +175,30 @@ export default function HealthcareCrmClient({
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-black via-black to-emerald-950/60 text-white">
+    <ClientShell>
       <div className="mx-auto max-w-6xl px-6 py-10">
+        <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Healthcare CRM</h1>
-            <div className="mt-1 text-sm opacity-70">
+            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Healthcare CRM</h1>
+            <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "-"}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <Link href="/client/dashboard">
-              <Button variant="secondary">Back to Dashboard</Button>
+              <Button className={clientButtonClass()}>Back to Dashboard</Button>
             </Link>
-            <Button onClick={openCreateModal}>
+            <Button onClick={openCreateModal} className={clientButtonClass("primary")}>
               <Plus className="mr-2 h-4 w-4" />
               New Client
             </Button>
           </div>
         </div>
+        </ClientReveal>
 
-        <Card className="mt-6 border-white/10 bg-black/20">
+        <Card className="mt-6 border-white/10 bg-white/[0.04] shadow-[22px_22px_52px_rgba(5,8,15,0.32)] backdrop-blur-xl">
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2 text-white">
               <Search className="h-5 w-5" />
@@ -210,10 +213,10 @@ export default function HealthcareCrmClient({
                   placeholder="Search by name or phone"
                   value={search}
                   onChange={(e) => handleSearchChange(e.target.value)}
-                  className="mt-1 bg-black/30 border-white/10 text-white placeholder:text-white/40"
+                  className={`mt-1 placeholder:text-white/40 ${clientInputClass("bg-black/20")}`}
                 />
               </div>
-              <Button variant="secondary" onClick={() => loadPatients(search.trim())} disabled={loading}>
+              <Button className={clientButtonClass()} onClick={() => loadPatients(search.trim())} disabled={loading}>
                 {loading ? "Loading..." : "Refresh"}
               </Button>
               <div className="text-sm opacity-70 text-left lg:text-right">{totalPatients} clients</div>
@@ -229,10 +232,7 @@ export default function HealthcareCrmClient({
 
         <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4 pb-8">
           {patients.map((patient) => (
-            <details
-              key={patient.id}
-              className="group rounded-2xl border border-white/10 bg-black/20 p-5 open:border-emerald-300/40 open:bg-black/40"
-            >
+            <details key={patient.id} className="group rounded-[1.8rem] border border-white/10 bg-white/[0.05] p-5 open:border-amber-200/30 open:bg-white/[0.08]">
               <summary className="list-none cursor-pointer">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -298,7 +298,7 @@ export default function HealthcareCrmClient({
           ))}
 
           {!loading && patients.length === 0 ? (
-            <div className="md:col-span-2 rounded-2xl border border-white/10 bg-black/20 p-6 text-center opacity-80">
+            <div className="md:col-span-2 rounded-[1.8rem] border border-white/10 bg-white/[0.05] p-6 text-center opacity-80">
               No clients found. Add your first client to start building your clinic CRM.
             </div>
           ) : null}
@@ -307,7 +307,7 @@ export default function HealthcareCrmClient({
 
       {showCreateModal ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-6">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[2rem] border border-white/10 bg-slate-900/90 p-6 shadow-[22px_22px_52px_rgba(5,8,15,0.42)] backdrop-blur-xl">
             <div className="text-lg font-semibold">New Client</div>
 
             {formError ? (
@@ -322,7 +322,7 @@ export default function HealthcareCrmClient({
                 <Input
                   value={form.full_name}
                   onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-                  className="mt-1 bg-black/30 border-white/10 text-white"
+                  className={`mt-1 ${clientInputClass("bg-black/20")}`}
                 />
               </div>
 
@@ -332,7 +332,7 @@ export default function HealthcareCrmClient({
                   <Input
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    className="mt-1 bg-black/30 border-white/10 text-white"
+                    className={`mt-1 ${clientInputClass("bg-black/20")}`}
                   />
                 </div>
                 <div>
@@ -341,7 +341,7 @@ export default function HealthcareCrmClient({
                     type="email"
                     value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    className="mt-1 bg-black/30 border-white/10 text-white"
+                    className={`mt-1 ${clientInputClass("bg-black/20")}`}
                   />
                 </div>
               </div>
@@ -351,7 +351,7 @@ export default function HealthcareCrmClient({
                 <Input
                   value={form.service_done}
                   onChange={(e) => setForm({ ...form, service_done: e.target.value })}
-                  className="mt-1 bg-black/30 border-white/10 text-white"
+                  className={`mt-1 ${clientInputClass("bg-black/20")}`}
                   placeholder="Cleaning, filling, root canal"
                 />
               </div>
@@ -363,7 +363,7 @@ export default function HealthcareCrmClient({
                     type="date"
                     value={form.last_visit_date}
                     onChange={(e) => setForm({ ...form, last_visit_date: e.target.value })}
-                    className="mt-1 bg-black/30 border-white/10 text-white"
+                    className={`mt-1 ${clientInputClass("bg-black/20")}`}
                   />
                 </div>
                 <div>
@@ -372,7 +372,7 @@ export default function HealthcareCrmClient({
                     type="date"
                     value={form.next_visit_date}
                     onChange={(e) => setForm({ ...form, next_visit_date: e.target.value })}
-                    className="mt-1 bg-black/30 border-white/10 text-white"
+                    className={`mt-1 ${clientInputClass("bg-black/20")}`}
                   />
                 </div>
               </div>
@@ -382,23 +382,23 @@ export default function HealthcareCrmClient({
                 <textarea
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="mt-1 min-h-28 w-full rounded-md border border-white/10 bg-black/30 px-3 py-2 text-sm text-white outline-none focus:border-emerald-300/50"
+                  className={`mt-1 min-h-28 w-full px-3 py-2 text-sm ${clientInputClass("bg-black/20")}`}
                   placeholder="Additional information"
                 />
               </div>
             </div>
 
             <div className="mt-6 flex items-center justify-end gap-2">
-              <Button variant="secondary" onClick={() => setShowCreateModal(false)}>
+              <Button className={clientButtonClass()} onClick={() => setShowCreateModal(false)}>
                 Cancel
               </Button>
-              <Button onClick={createPatient} disabled={saving}>
+              <Button onClick={createPatient} disabled={saving} className={clientButtonClass("primary")}>
                 {saving ? "Saving..." : "Save Client"}
               </Button>
             </div>
           </div>
         </div>
       ) : null}
-    </div>
+    </ClientShell>
   );
 }

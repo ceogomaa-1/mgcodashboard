@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus } from "lucide-react";
+import { ClientReveal, ClientShell, clientButtonClass, clientInputClass } from "@/components/client/client-theme";
 
 type RetailClient = {
   id: string;
@@ -599,21 +600,23 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
   const customerOptions = useMemo(() => customers, [customers]);
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-black via-black to-emerald-950/60 text-white">
+    <ClientShell>
       <div className="mx-auto max-w-6xl px-6 py-10">
+        <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">Retail Ledger</h1>
-            <div className="mt-1 text-sm opacity-70">
+            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Retail Ledger</h1>
+            <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "—"}
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Link href="/client/dashboard">
-              <Button variant="secondary">Back to Dashboard</Button>
+              <Button className={clientButtonClass()}>Back to Dashboard</Button>
             </Link>
           </div>
         </div>
+        </ClientReveal>
 
         {errorBanner ? (
           <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
@@ -634,7 +637,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
               className={[
                 "rounded-full border px-4 py-2 transition",
                 activeTab === tab.id
-                  ? "border-white/30 bg-white/10"
+                  ? "border-amber-200/25 bg-white/12 shadow-[0_14px_28px_rgba(0,0,0,0.18)]"
                   : "border-white/10 bg-white/5 hover:bg-white/10",
               ].join(" ")}
             >
@@ -643,7 +646,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
           ))}
         </div>
 
-        <div className="mt-6 rounded-2xl border border-white/10 bg-white/5 p-6">
+        <div className="mt-6 rounded-[1.9rem] border border-white/10 bg-white/[0.05] p-6 shadow-[22px_22px_52px_rgba(5,8,15,0.32)] backdrop-blur-xl">
           <div className="flex flex-wrap items-end gap-4">
             <div>
               <Label className="text-xs opacity-70">Start</Label>
@@ -651,7 +654,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
                 type="date"
                 value={rangeStart}
                 onChange={(e) => setRangeStart(e.target.value)}
-                className="mt-1 bg-black/30 border-white/10 text-white"
+                className={`mt-1 ${clientInputClass("bg-black/20")}`}
               />
             </div>
             <div>
@@ -660,11 +663,11 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
                 type="date"
                 value={rangeEnd}
                 onChange={(e) => setRangeEnd(e.target.value)}
-                className="mt-1 bg-black/30 border-white/10 text-white"
+                className={`mt-1 ${clientInputClass("bg-black/20")}`}
               />
             </div>
             <div className="ml-auto flex items-center gap-2">
-              <Button variant="secondary" onClick={() => loadOverview()}>
+              <Button className={clientButtonClass()} onClick={() => loadOverview()}>
                 Refresh
               </Button>
             </div>
@@ -1410,7 +1413,6 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
           </div>
         </div>
       ) : null}
-    </div>
+    </ClientShell>
   );
 }
-
