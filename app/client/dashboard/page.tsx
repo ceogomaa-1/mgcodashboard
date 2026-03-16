@@ -12,7 +12,7 @@ import {
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { ArrowLeft, ArrowRight, CalendarDays, FolderOpen, LogOut, RefreshCw } from "lucide-react";
+import { FolderOpen, LogOut, RefreshCw } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -39,6 +39,7 @@ type IntegrationRow = {
   retell_connected: boolean;
   google_calendar_connected: boolean;
   google_calendar_embed_url: string | null;
+  google_calendar_id?: string | null;
 };
 type CalendarEvent = {
   id: string;
@@ -78,9 +79,7 @@ export default function ClientDashboardPage() {
   const [meEmail, setMeEmail] = useState("");
   const [client, setClient] = useState<ClientRow | null>(null);
   const [integration, setIntegration] = useState<IntegrationRow | null>(null);
-  const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
   const [weeklyLoading, setWeeklyLoading] = useState(false);
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
@@ -88,47 +87,16 @@ export default function ClientDashboardPage() {
   const [clientReportsError, setClientReportsError] = useState<string | null>(null);
 
   const clientId = client?.id || "";
-  const monthLabel = useMemo(() => formatMonthLabel(month), [month]);
   const isRealEstateClient = (client?.industry || "").trim().toLowerCase() === "real estate";
-
-  const days = useMemo(() => {
-    const start = startOfMonth(month);
-    const end = endOfMonth(month);
-    const gridStart = new Date(start);
-    gridStart.setDate(start.getDate() - start.getDay());
-    const gridEnd = new Date(end);
-    gridEnd.setDate(end.getDate() + (6 - end.getDay()));
-    const out: Date[] = [];
-    const cur = new Date(gridStart);
-    while (cur <= gridEnd) {
-      out.push(new Date(cur));
-      cur.setDate(cur.getDate() + 1);
-    }
-    return out;
-  }, [month]);
-
-  const eventsByDay = useMemo(() => {
-    const map: Record<string, CalendarEvent[]> = {};
-    for (const e of events) {
-      const raw = e.start?.dateTime || e.start?.date;
-      if (!raw) continue;
-      const key = new Date(raw).toISOString().slice(0, 10);
-      map[key] = map[key] || [];
-      map[key].push(e);
-    }
-    return map;
-  }, [events]);
-
-  async function refreshCalendar(cid: string, m: Date) {
+  async function refreshCalendar(cid: string) {
     if (!cid) return;
     try {
       const res = await fetch(
-        `/api/calendar/events?clientId=${encodeURIComponent(cid)}&timeMin=${encodeURIComponent(startOfMonth(m).toISOString())}&timeMax=${encodeURIComponent(endOfMonth(m).toISOString())}`,
+        `/api/calendar/events?clientId=${encodeURIComponent(cid)}`,
         { cache: "no-store" }
       );
       const json = res.ok ? await res.json() : null;
       setEvents(Array.isArray(json?.events) ? json.events : []);
-      if (!selectedDay) setSelectedDay(startOfMonth(m));
     } catch {
       setEvents([]);
     }
@@ -174,11 +142,11 @@ export default function ClientDashboardPage() {
     const { data: clientRow } = await supabase.from("clients").select("id,business_name,owner_email,industry,phone_number,status").eq("owner_email", email).limit(1).maybeSingle();
     if (!clientRow) return void setLoading(false);
     setClient(clientRow as ClientRow);
-    const { data: intRow } = await supabase.from("integrations").select("retell_connected,google_calendar_connected,google_calendar_embed_url").eq("client_id", clientRow.id).limit(1).maybeSingle();
+    const { data: intRow } = await supabase.from("integrations").select("retell_connected,google_calendar_connected,google_calendar_embed_url,google_calendar_id").eq("client_id", clientRow.id).limit(1).maybeSingle();
     setIntegration((intRow as IntegrationRow) || null);
     setLoading(false);
     await Promise.all([refreshWeeklyAnalysis(clientRow.id), refreshClientReports(clientRow.id)]);
-    if (!intRow?.google_calendar_embed_url) await refreshCalendar(clientRow.id, month);
+    if (intRow?.google_calendar_connected) await refreshCalendar(clientRow.id);
   }
 
   useEffect(() => {
@@ -187,13 +155,29 @@ export default function ClientDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!clientId || integration?.google_calendar_embed_url || !integration?.google_calendar_connected) return;
-    refreshCalendar(clientId, month);
+    if (!clientId || !integration?.google_calendar_connected) return;
+    refreshCalendar(clientId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId, integration?.google_calendar_connected, integration?.google_calendar_embed_url, month]);
+  }, [clientId, integration?.google_calendar_connected]);
 
-  const selectedEvents = selectedDay ? eventsByDay[selectedDay.toISOString().slice(0, 10)] || [] : [];
   const calendarStatus = integration?.google_calendar_embed_url ? "Embedded" : integration?.google_calendar_connected ? "Connected" : "Not connected";
+  const calendarEmbedUrl = useMemo(() => {
+    if (integration?.google_calendar_embed_url) return integration.google_calendar_embed_url;
+    if (integration?.google_calendar_id) {
+      const params = new URLSearchParams({
+        src: integration.google_calendar_id,
+        ctz: "America/Toronto",
+        mode: "MONTH",
+        showTitle: "0",
+        showNav: "1",
+        showPrint: "0",
+        showCalendars: "0",
+        showTabs: "0",
+      });
+      return `https://calendar.google.com/calendar/embed?${params.toString()}`;
+    }
+    return null;
+  }, [integration?.google_calendar_embed_url, integration?.google_calendar_id]);
 
   return (
     <ClientShell>
@@ -225,47 +209,47 @@ export default function ClientDashboardPage() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Calendar Surface</div>
-                  <div className="mt-2 text-2xl font-semibold text-white">{monthLabel}</div>
+                  <div className="mt-2 text-2xl font-semibold text-white">Live Google Calendar</div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => setMonth(addMonths(month, -1))} className={`${clientButtonClass()} inline-flex h-11 w-11 items-center justify-center`}><ArrowLeft className="h-4 w-4" /></button>
-                  <button onClick={() => setMonth(addMonths(month, 1))} className={`${clientButtonClass()} inline-flex h-11 w-11 items-center justify-center`}><ArrowRight className="h-4 w-4" /></button>
+                {calendarEmbedUrl ? (
+                  <a
+                    href={calendarEmbedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`${clientButtonClass()} inline-flex items-center px-4 py-2 text-sm`}
+                  >
+                    Open in new tab
+                  </a>
+                ) : null}
+              </div>
+              {calendarEmbedUrl ? (
+                <div className="mt-5 overflow-hidden rounded-[1.6rem] border border-white/10 bg-black/20">
+                  <iframe
+                    title="Google Calendar"
+                    src={calendarEmbedUrl}
+                    className="h-[760px] w-full"
+                    style={{ border: 0 }}
+                    scrolling="no"
+                  />
                 </div>
-              </div>
-              <div className="mt-5 grid grid-cols-7 gap-2 text-[11px] uppercase tracking-[0.18em] text-slate-300/45">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d) => <div key={d}>{d}</div>)}</div>
-              <div className="mt-3 grid grid-cols-7 gap-2">
-                {days.map((day) => {
-                  const key = day.toISOString().slice(0, 10);
-                  const dayEvents = eventsByDay[key] || [];
-                  const inMonth = day.getMonth() === month.getMonth();
-                  const isToday = key === new Date().toISOString().slice(0, 10);
-                  return (
-                    <button key={key} onClick={() => setSelectedDay(day)} className={`min-h-[104px] rounded-[1.4rem] border p-3 text-left transition ${inMonth ? "border-white/10 bg-white/[0.055] hover:-translate-y-1 hover:bg-white/[0.09]" : "border-white/5 bg-white/[0.02] opacity-45"}`}>
-                      <div className="flex items-center justify-between">
-                        <div className="text-sm font-semibold text-white">{day.getDate()}</div>
-                        {isToday ? <span className={clientPillClass("warning")}><CalendarDays className="h-3 w-3" />Today</span> : null}
-                      </div>
-                      <div className="mt-4 space-y-2">
-                        {dayEvents.slice(0, 2).map((e) => <div key={e.id} className="rounded-full bg-white/[0.08] px-2.5 py-1 text-[11px] text-slate-100/86">{e.summary || "Event"}</div>)}
-                        {dayEvents.length > 2 ? <div className="text-[11px] text-slate-300/54">+{dayEvents.length - 2} more</div> : null}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              ) : (
+                <div className="mt-5 rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">
+                  Google Calendar is not connected for embed view yet.
+                </div>
+              )}
             </ClientPanel>
 
             <ClientPanel className="p-5 sm:p-6">
-              <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Agenda</div>
-              <div className="mt-2 text-xl font-semibold text-white">{selectedDay ? selectedDay.toDateString() : "Select a day"}</div>
+              <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Upcoming Events</div>
+              <div className="mt-2 text-xl font-semibold text-white">Live feed snapshot</div>
               <div className="mt-5 space-y-3">
-                {selectedEvents.length ? selectedEvents.map((e) => (
+                {events.length ? events.slice(0, 8).map((e) => (
                   <div key={e.id} className="rounded-[1.35rem] border border-white/10 bg-white/[0.055] p-4">
                     <div className="font-semibold text-white">{e.summary || "Event"}</div>
                     <div className="mt-2 text-sm text-slate-200/66">{formatEventTime(e)}</div>
                     {e.location ? <div className="mt-1 text-xs text-slate-300/55">{e.location}</div> : null}
                   </div>
-                )) : <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">No events for this day.</div>}
+                )) : <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">No upcoming events loaded.</div>}
               </div>
             </ClientPanel>
           </ClientReveal>
