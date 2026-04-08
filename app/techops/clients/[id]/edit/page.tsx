@@ -7,14 +7,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { 
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, Building2, AlertCircle, Loader2 } from 'lucide-react';
+import { ArrowLeft, Building2, AlertCircle, Loader2, Link2 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
@@ -26,6 +26,7 @@ const industries = [
   'Automotive',
   'Home Services',
   'Retail',
+  'Restaurant',
   'Hospitality',
   'Technology',
   'Other',
@@ -38,11 +39,11 @@ export default function EditClient() {
   const params = useParams();
   const clientId = params.id as string;
   const supabase = createClient();
-  
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  
+
   const [formData, setFormData] = useState({
     business_name: '',
     owner_email: '',
@@ -53,16 +54,16 @@ export default function EditClient() {
     state: '',
     zip_code: '',
     status: 'ONBOARDING',
+    restaurant_menu_url: '',
   });
 
   useEffect(() => {
     const fetchClient = async () => {
       try {
-        const { data, error } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('id', clientId)
-          .single();
+        const [{ data, error }, { data: intData }] = await Promise.all([
+          supabase.from('clients').select('*').eq('id', clientId).single(),
+          supabase.from('integrations').select('restaurant_menu_url').eq('client_id', clientId).maybeSingle(),
+        ]);
 
         if (error) throw error;
 
@@ -76,6 +77,7 @@ export default function EditClient() {
           state: data.state || '',
           zip_code: data.zip_code || '',
           status: data.status || 'ONBOARDING',
+          restaurant_menu_url: intData?.restaurant_menu_url || '',
         });
       } catch (err: any) {
         console.error('Error fetching client:', err);
@@ -92,13 +94,15 @@ export default function EditClient() {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
+  const isRestaurant = formData.industry === 'Restaurant';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setError('');
 
     try {
-      const { error } = await supabase
+      const { error: clientError } = await supabase
         .from('clients')
         .update({
           business_name: formData.business_name,
@@ -114,7 +118,13 @@ export default function EditClient() {
         })
         .eq('id', clientId);
 
-      if (error) throw error;
+      if (clientError) throw clientError;
+
+      // Update restaurant_menu_url in integrations
+      await supabase
+        .from('integrations')
+        .update({ restaurant_menu_url: isRestaurant ? formData.restaurant_menu_url : null })
+        .eq('client_id', clientId);
 
       router.push(`/techops/clients/${clientId}`);
     } catch (err: any) {
@@ -137,7 +147,7 @@ export default function EditClient() {
       {/* Header */}
       <div className="border-b border-slate-700 bg-slate-800/50 backdrop-blur">
         <div className="container mx-auto px-6 py-4">
-          <Link 
+          <Link
             href={`/techops/clients/${clientId}`}
             className="inline-flex items-center text-slate-400 hover:text-white transition-colors"
           >
@@ -201,8 +211,8 @@ export default function EditClient() {
                   </SelectTrigger>
                   <SelectContent className="bg-slate-700 border-slate-600">
                     {statuses.map((status) => (
-                      <SelectItem 
-                        key={status} 
+                      <SelectItem
+                        key={status}
                         value={status}
                         className="text-white hover:bg-slate-600"
                       >
@@ -228,8 +238,8 @@ export default function EditClient() {
                   </SelectTrigger>
                   <SelectContent className="bg-slate-700 border-slate-600">
                     {industries.map((industry) => (
-                      <SelectItem 
-                        key={industry} 
+                      <SelectItem
+                        key={industry}
                         value={industry}
                         className="text-white hover:bg-slate-600"
                       >
@@ -239,6 +249,27 @@ export default function EditClient() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Restaurant Menu URL — shown only for Restaurant industry */}
+              {isRestaurant && (
+                <div className="space-y-2">
+                  <Label htmlFor="restaurant_menu_url" className="text-white flex items-center gap-2">
+                    <Link2 className="w-4 h-4" />
+                    Restaurant Smart Menu Link
+                  </Label>
+                  <Input
+                    id="restaurant_menu_url"
+                    type="url"
+                    value={formData.restaurant_menu_url}
+                    onChange={(e) => handleChange('restaurant_menu_url', e.target.value)}
+                    placeholder="https://menu.yourdomain.com"
+                    className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                  />
+                  <p className="text-xs text-slate-500">
+                    The client will see a button on their dashboard that opens this link
+                  </p>
+                </div>
+              )}
 
               {/* Owner Email */}
               <div className="space-y-2">
@@ -317,16 +348,16 @@ export default function EditClient() {
               {/* Actions */}
               <div className="flex gap-4 pt-4">
                 <Link href={`/techops/clients/${clientId}`} className="flex-1">
-                  <Button 
+                  <Button
                     type="button"
-                    variant="outline" 
+                    variant="outline"
                     className="w-full border-slate-600 text-slate-300 hover:text-white hover:bg-slate-700"
                   >
                     Cancel
                   </Button>
                 </Link>
-                <Button 
-                  type="submit" 
+                <Button
+                  type="submit"
                   disabled={saving}
                   className="flex-1 bg-blue-600 hover:bg-blue-700"
                 >

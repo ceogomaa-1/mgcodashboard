@@ -7,14 +7,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { 
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, Building2, Mail, Phone, MapPin, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Building2, Mail, Phone, MapPin, AlertCircle, Link2 } from 'lucide-react';
 import Link from 'next/link';
 
 const industries = [
@@ -25,6 +25,7 @@ const industries = [
   'Automotive',
   'Home Services',
   'Retail',
+  'Restaurant',
   'Hospitality',
   'Technology',
   'Other',
@@ -33,10 +34,10 @@ const industries = [
 export default function AddClient() {
   const router = useRouter();
   const supabase = createClient();
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  
+
   const [formData, setFormData] = useState({
     business_name: '',
     owner_email: '',
@@ -46,11 +47,14 @@ export default function AddClient() {
     city: '',
     state: '',
     zip_code: '',
+    restaurant_menu_url: '',
   });
 
   const handleChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
   };
+
+  const isRestaurant = formData.industry === 'Restaurant';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,6 +88,9 @@ export default function AddClient() {
           client_id: client.id,
           retell_connected: false,
           google_calendar_connected: false,
+          ...(isRestaurant && formData.restaurant_menu_url
+            ? { restaurant_menu_url: formData.restaurant_menu_url }
+            : {}),
         });
 
       // Send magic link to client
@@ -95,6 +102,16 @@ export default function AddClient() {
       });
 
       if (authError) throw authError;
+
+      // Send welcome email via Resend
+      await fetch('/api/auth/send-welcome', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: formData.owner_email,
+          business_name: formData.business_name,
+        }),
+      });
 
       alert(`Client created! Magic link sent to ${formData.owner_email}`);
       router.push('/techops/dashboard');
@@ -110,7 +127,7 @@ export default function AddClient() {
       {/* Header */}
       <div className="border-b border-slate-700 bg-slate-800/50 backdrop-blur">
         <div className="container mx-auto px-6 py-4">
-          <Link 
+          <Link
             href="/techops/dashboard"
             className="inline-flex items-center text-slate-400 hover:text-white transition-colors"
           >
@@ -175,8 +192,8 @@ export default function AddClient() {
                   </SelectTrigger>
                   <SelectContent className="bg-slate-700 border-slate-600">
                     {industries.map((industry) => (
-                      <SelectItem 
-                        key={industry} 
+                      <SelectItem
+                        key={industry}
                         value={industry}
                         className="text-white hover:bg-slate-600"
                       >
@@ -186,6 +203,27 @@ export default function AddClient() {
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Restaurant Menu URL — shown only when Restaurant is selected */}
+              {isRestaurant && (
+                <div className="space-y-2">
+                  <Label htmlFor="restaurant_menu_url" className="text-white flex items-center gap-2">
+                    <Link2 className="w-4 h-4" />
+                    Restaurant Smart Menu Link
+                  </Label>
+                  <Input
+                    id="restaurant_menu_url"
+                    type="url"
+                    value={formData.restaurant_menu_url}
+                    onChange={(e) => handleChange('restaurant_menu_url', e.target.value)}
+                    placeholder="https://menu.yourdomain.com"
+                    className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                  />
+                  <p className="text-xs text-slate-500">
+                    The client will see a button on their dashboard that opens this link
+                  </p>
+                </div>
+              )}
 
               {/* Owner Email */}
               <div className="space-y-2">
@@ -276,16 +314,16 @@ export default function AddClient() {
               {/* Actions */}
               <div className="flex gap-4 pt-4">
                 <Link href="/techops/dashboard" className="flex-1">
-                  <Button 
+                  <Button
                     type="button"
-                    variant="outline" 
+                    variant="outline"
                     className="w-full border-slate-600 text-slate-300 hover:text-white hover:bg-slate-700"
                   >
                     Cancel
                   </Button>
                 </Link>
-                <Button 
-                  type="submit" 
+                <Button
+                  type="submit"
                   disabled={loading}
                   className="flex-1 bg-blue-600 hover:bg-blue-700"
                 >
