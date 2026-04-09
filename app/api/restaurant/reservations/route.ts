@@ -1,6 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
+async function sendReservationSMS(
+  phone: string,
+  customerName: string,
+  businessName: string,
+  date: string,
+  time: string,
+  partySize: number,
+) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_PHONE_NUMBER;
+  if (!sid || !token || !from) return; // SMS not configured — skip silently
+
+  const fmtTime = (t: string) => {
+    const [h, m] = t.split(':').map(Number);
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    const hour = h > 12 ? h - 12 : h === 0 ? 12 : h;
+    return `${hour}:${String(m).padStart(2, '0')} ${ampm}`;
+  };
+  const fmtDate = (d: string) =>
+    new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+  const body =
+    `Hey ${customerName}! 🍽️ Your reservation at ${businessName} is confirmed for ${fmtDate(date)} at ${fmtTime(time)} for ${partySize} ${partySize === 1 ? 'guest' : 'guests'}. We can't wait to see you! — ${businessName}`;
+
+  try {
+    const twilio = (await import('twilio')).default;
+    const client = twilio(sid, token);
+    await client.messages.create({ body, from, to: phone });
+  } catch (err) {
+    console.error('[SMS] Failed to send reservation confirmation:', err);
+  }
+}
+
 // GET: list reservations for current client (optionally filter by date)
 export async function GET(req: NextRequest) {
   try {
@@ -45,7 +79,7 @@ export async function POST(req: NextRequest) {
 
     const { data: clientRow } = await supabase
       .from('clients')
-      .select('id')
+      .select('id, business_name')
       .eq('owner_email', user.email)
       .limit(1)
       .maybeSingle();
@@ -53,7 +87,7 @@ export async function POST(req: NextRequest) {
     if (!clientRow) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
 
     const body = await req.json();
-    const { customer_name, party_size, reservation_date, reservation_time, phone, special_requests } = body;
+    const { customer_name, party_size, reservation_date, reservation_time, phone, special_requests, desired_dish } = body;
 
     if (!customer_name || !party_size || !reservation_date || !reservation_time) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -69,6 +103,7 @@ export async function POST(req: NextRequest) {
         reservation_time,
         phone: phone || null,
         special_requests: special_requests || null,
+        desired_dish: desired_dish || null,
         status: 'confirmed',
       })
       .select()
@@ -76,13 +111,25 @@ export async function POST(req: NextRequest) {
 
     if (error) throw error;
 
+    // Send SMS confirmation if phone is provided
+    if (phone) {
+      await sendReservationSMS(
+        phone,
+        customer_name,
+        clientRow.business_name || 'the restaurant',
+        reservation_date,
+        reservation_time,
+        Number(party_size),
+      );
+    }
+
     return NextResponse.json({ reservation: data }, { status: 201 });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
 
-// PATCH: update reservation status (confirmed / cancelled / no_show)
+// PATCH: update reservation — status only OR full edit
 export async function PATCH(req: NextRequest) {
   try {
     const supabase = await createClient();
@@ -90,16 +137,34 @@ export async function PATCH(req: NextRequest) {
     if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await req.json();
-    const { id, status } = body;
+    const { id, status, customer_name, party_size, reservation_date, reservation_time, phone, special_requests, desired_dish } = body;
 
-    if (!id || !status) return NextResponse.json({ error: 'Missing id or status' }, { status: 400 });
-    if (!['confirmed', 'cancelled', 'no_show'].includes(status)) {
-      return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
+    if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
+
+    // Build update payload — supports both status-only and full edits
+    const updatePayload: Record<string, unknown> = {};
+
+    if (status !== undefined) {
+      if (!['confirmed', 'cancelled', 'no_show'].includes(status)) {
+        return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
+      }
+      updatePayload.status = status;
+    }
+    if (customer_name !== undefined) updatePayload.customer_name = customer_name;
+    if (party_size !== undefined) updatePayload.party_size = Number(party_size);
+    if (reservation_date !== undefined) updatePayload.reservation_date = reservation_date;
+    if (reservation_time !== undefined) updatePayload.reservation_time = reservation_time;
+    if (phone !== undefined) updatePayload.phone = phone || null;
+    if (special_requests !== undefined) updatePayload.special_requests = special_requests || null;
+    if (desired_dish !== undefined) updatePayload.desired_dish = desired_dish || null;
+
+    if (Object.keys(updatePayload).length === 0) {
+      return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
     }
 
     const { data, error } = await supabase
       .from('restaurant_reservations')
-      .update({ status })
+      .update(updatePayload)
       .eq('id', id)
       .select()
       .single();

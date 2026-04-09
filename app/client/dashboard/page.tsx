@@ -12,7 +12,7 @@ import {
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
+import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -71,6 +71,7 @@ type Reservation = {
   reservation_time: string;
   phone: string | null;
   special_requests: string | null;
+  desired_dish: string | null;
   status: 'confirmed' | 'cancelled' | 'no_show';
   created_at: string;
 };
@@ -95,7 +96,105 @@ const TIME_SLOTS = [
   "19:00", "19:30", "20:00", "20:30", "21:00", "21:30",
 ];
 
-// ─── Reservation Form ───────────────────────────────────────────────────────
+// ─── Shared form fields ──────────────────────────────────────────────────────
+function ReservationFields({
+  form,
+  set,
+  minDate,
+}: {
+  form: Record<string, string>;
+  set: (k: string, v: string) => void;
+  minDate?: string;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Guest Name *</label>
+        <input
+          required
+          value={form.customer_name}
+          onChange={e => set('customer_name', e.target.value)}
+          placeholder="John Smith"
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Party Size *</label>
+        <select
+          required
+          value={form.party_size}
+          onChange={e => set('party_size', e.target.value)}
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        >
+          {Array.from({ length: 20 }, (_, i) => i + 1).map(n => (
+            <option key={n} value={n} className="bg-slate-800">{n} {n === 1 ? 'guest' : 'guests'}</option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Date *</label>
+        <input
+          required
+          type="date"
+          min={minDate}
+          value={form.reservation_date}
+          onChange={e => set('reservation_date', e.target.value)}
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Time *</label>
+        <select
+          required
+          value={form.reservation_time}
+          onChange={e => set('reservation_time', e.target.value)}
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        >
+          {TIME_SLOTS.map(t => (
+            <option key={t} value={t + ':00'} className="bg-slate-800">
+              {(() => {
+                const [h, m] = t.split(':').map(Number);
+                const ampm = h >= 12 ? 'PM' : 'AM';
+                const hour = h > 12 ? h - 12 : h;
+                return `${hour}:${String(m).padStart(2, '0')} ${ampm}`;
+              })()}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Phone</label>
+        <input
+          type="tel"
+          value={form.phone}
+          onChange={e => set('phone', e.target.value)}
+          placeholder="+1 (555) 000-0000"
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Special Requests</label>
+        <input
+          value={form.special_requests}
+          onChange={e => set('special_requests', e.target.value)}
+          placeholder="Allergies, anniversary, etc."
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        />
+      </div>
+      <div className="space-y-1.5 sm:col-span-2">
+        <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Client Desired Dish</label>
+        <input
+          value={form.desired_dish}
+          onChange={e => set('desired_dish', e.target.value)}
+          placeholder="e.g. Grilled salmon, vegetarian pasta…"
+          className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── New Reservation Form ────────────────────────────────────────────────────
 function ReservationForm({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) {
   const [form, setForm] = useState({
     customer_name: '',
@@ -104,6 +203,7 @@ function ReservationForm({ onSuccess, onCancel }: { onSuccess: () => void; onCan
     reservation_time: '19:00',
     phone: '',
     special_requests: '',
+    desired_dish: '',
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -118,10 +218,7 @@ function ReservationForm({ onSuccess, onCancel }: { onSuccess: () => void; onCan
       const res = await fetch('/api/restaurant/reservations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form,
-          party_size: Number(form.party_size),
-        }),
+        body: JSON.stringify({ ...form, party_size: Number(form.party_size) }),
       });
       if (!res.ok) {
         const j = await res.json();
@@ -141,97 +238,71 @@ function ReservationForm({ onSuccess, onCancel }: { onSuccess: () => void; onCan
           <AlertCircle className="h-4 w-4 shrink-0" />{err}
         </div>
       )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Guest Name *</label>
-          <input
-            required
-            value={form.customer_name}
-            onChange={e => set('customer_name', e.target.value)}
-            placeholder="John Smith"
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Party Size *</label>
-          <select
-            required
-            value={form.party_size}
-            onChange={e => set('party_size', e.target.value)}
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          >
-            {Array.from({ length: 20 }, (_, i) => i + 1).map(n => (
-              <option key={n} value={n} className="bg-slate-800">{n} {n === 1 ? 'guest' : 'guests'}</option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Date *</label>
-          <input
-            required
-            type="date"
-            min={todayISO()}
-            value={form.reservation_date}
-            onChange={e => set('reservation_date', e.target.value)}
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Time *</label>
-          <select
-            required
-            value={form.reservation_time}
-            onChange={e => set('reservation_time', e.target.value)}
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          >
-            {TIME_SLOTS.map(t => (
-              <option key={t} value={t + ':00'} className="bg-slate-800">
-                {(() => {
-                  const [h, m] = t.split(':').map(Number);
-                  const ampm = h >= 12 ? 'PM' : 'AM';
-                  const hour = h > 12 ? h - 12 : h;
-                  return `${hour}:${String(m).padStart(2, '0')} ${ampm}`;
-                })()}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Phone</label>
-          <input
-            type="tel"
-            value={form.phone}
-            onChange={e => set('phone', e.target.value)}
-            placeholder="+1 (555) 000-0000"
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs uppercase tracking-[0.15em] text-slate-300/60">Special Requests</label>
-          <input
-            value={form.special_requests}
-            onChange={e => set('special_requests', e.target.value)}
-            placeholder="Allergies, anniversary, etc."
-            className="w-full rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-4 py-2.5 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition"
-          />
-        </div>
-      </div>
-
+      <ReservationFields form={form} set={set} minDate={todayISO()} />
       <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 rounded-[1rem] border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-slate-300 hover:bg-white/[0.08] transition"
-        >
+        <button type="button" onClick={onCancel} className="flex-1 rounded-[1rem] border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-slate-300 hover:bg-white/[0.08] transition">
           Cancel
         </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="flex-1 rounded-[1rem] bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2.5 text-sm font-medium text-white hover:from-orange-400 hover:to-rose-400 disabled:opacity-60 transition"
-        >
+        <button type="submit" disabled={saving} className="flex-1 rounded-[1rem] bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2.5 text-sm font-medium text-white hover:from-orange-400 hover:to-rose-400 disabled:opacity-60 transition">
           {saving ? 'Saving…' : 'Confirm Reservation'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─── Edit Reservation Form ───────────────────────────────────────────────────
+function EditReservationForm({ reservation, onSuccess, onCancel }: { reservation: Reservation; onSuccess: (updated: Reservation) => void; onCancel: () => void }) {
+  const [form, setForm] = useState({
+    customer_name: reservation.customer_name,
+    party_size: String(reservation.party_size),
+    reservation_date: reservation.reservation_date,
+    reservation_time: reservation.reservation_time,
+    phone: reservation.phone || '',
+    special_requests: reservation.special_requests || '',
+    desired_dish: reservation.desired_dish || '',
+  });
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+
+  const set = (k: string, v: string) => setForm(prev => ({ ...prev, [k]: v }));
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setErr('');
+    try {
+      const res = await fetch('/api/restaurant/reservations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: reservation.id, ...form, party_size: Number(form.party_size) }),
+      });
+      if (!res.ok) {
+        const j = await res.json();
+        throw new Error(j.error || 'Failed to update reservation');
+      }
+      const j = await res.json();
+      onSuccess(j.reservation as Reservation);
+    } catch (e: any) {
+      setErr(e.message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {err && (
+        <div className="flex items-center gap-2 rounded-[1rem] border border-red-400/20 bg-red-500/10 px-4 py-3 text-sm text-red-100">
+          <AlertCircle className="h-4 w-4 shrink-0" />{err}
+        </div>
+      )}
+      <ReservationFields form={form} set={set} />
+      <div className="flex gap-3 pt-2">
+        <button type="button" onClick={onCancel} className="flex-1 rounded-[1rem] border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm text-slate-300 hover:bg-white/[0.08] transition">
+          Cancel
+        </button>
+        <button type="submit" disabled={saving} className="flex-1 rounded-[1rem] bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2.5 text-sm font-medium text-white hover:from-orange-400 hover:to-rose-400 disabled:opacity-60 transition">
+          {saving ? 'Saving…' : 'Save Changes'}
         </button>
       </div>
     </form>
@@ -274,6 +345,8 @@ export default function ClientDashboardPage() {
   const [resLoading, setResLoading] = useState(false);
   const [showResForm, setShowResForm] = useState(false);
   const [resFilterDate, setResFilterDate] = useState('');
+  const [resSearch, setResSearch] = useState('');
+  const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [menuClickStats, setMenuClickStats] = useState<{ total: number; byDay: Record<string, number> } | null>(null);
 
   const clientId = client?.id || "";
@@ -414,10 +487,15 @@ export default function ClientDashboardPage() {
     return null;
   }, [integration?.google_calendar_embed_url, integration?.google_calendar_id]);
 
-  // Reservation filter
-  const filteredReservations = resFilterDate
-    ? reservations.filter(r => r.reservation_date === resFilterDate)
-    : reservations;
+  // Reservation filter + search
+  const filteredReservations = reservations.filter(r => {
+    if (resFilterDate && r.reservation_date !== resFilterDate) return false;
+    if (resSearch) {
+      const q = resSearch.toLowerCase();
+      return r.customer_name.toLowerCase().includes(q) || (r.phone || '').includes(q);
+    }
+    return true;
+  });
 
   // Menu click chart — last 7 days
   const last7Days = useMemo(() => {
@@ -534,6 +612,23 @@ export default function ClientDashboardPage() {
                       <div className="mt-1 text-sm text-slate-200/60">Manage bookings, walk-ins, and table reservations</div>
                     </div>
                     <div className="flex items-center gap-3 flex-wrap">
+                      {/* Search by name or phone */}
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400/60 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={resSearch}
+                          onChange={e => setResSearch(e.target.value)}
+                          placeholder="Search name or phone…"
+                          className="rounded-[0.9rem] border border-white/10 bg-white/[0.06] pl-8 pr-3 py-2 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 transition w-48"
+                        />
+                        {resSearch && (
+                          <button onClick={() => setResSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {/* Date filter */}
                       <input
                         type="date"
                         value={resFilterDate}
@@ -547,7 +642,7 @@ export default function ClientDashboardPage() {
                         </button>
                       )}
                       <button
-                        onClick={() => setShowResForm(v => !v)}
+                        onClick={() => { setShowResForm(v => !v); setEditingReservation(null); }}
                         className="flex items-center gap-2 rounded-[1rem] bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2 text-sm font-medium text-white hover:from-orange-400 hover:to-rose-400 transition"
                       >
                         <Plus className="h-4 w-4" />
@@ -557,7 +652,7 @@ export default function ClientDashboardPage() {
                   </div>
 
                   {/* New Reservation Form */}
-                  {showResForm && (
+                  {showResForm && !editingReservation && (
                     <div className="mt-6 rounded-[1.45rem] border border-orange-400/15 bg-orange-500/[0.04] p-5">
                       <div className="mb-4 text-base font-semibold text-white">New Reservation</div>
                       <ReservationForm
@@ -566,6 +661,21 @@ export default function ClientDashboardPage() {
                           refreshReservations(resFilterDate || undefined);
                         }}
                         onCancel={() => setShowResForm(false)}
+                      />
+                    </div>
+                  )}
+
+                  {/* Edit Reservation Form */}
+                  {editingReservation && (
+                    <div className="mt-6 rounded-[1.45rem] border border-blue-400/15 bg-blue-500/[0.04] p-5">
+                      <div className="mb-4 text-base font-semibold text-white">Edit Reservation — {editingReservation.customer_name}</div>
+                      <EditReservationForm
+                        reservation={editingReservation}
+                        onSuccess={(updated) => {
+                          setReservations(prev => prev.map(r => r.id === updated.id ? updated : r));
+                          setEditingReservation(null);
+                        }}
+                        onCancel={() => setEditingReservation(null)}
                       />
                     </div>
                   )}
@@ -598,26 +708,38 @@ export default function ClientDashboardPage() {
                                 <span className="flex items-center gap-1"><Users className="h-3 w-3" />{r.party_size} {r.party_size === 1 ? 'guest' : 'guests'}</span>
                                 {r.phone && <span>{r.phone}</span>}
                               </div>
-                              {r.special_requests && (
-                                <div className="mt-1 text-xs text-slate-400/50 italic">{r.special_requests}</div>
+                              {(r.special_requests || r.desired_dish) && (
+                                <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-400/50 italic">
+                                  {r.special_requests && <span>{r.special_requests}</span>}
+                                  {r.desired_dish && <span className="text-orange-300/60">🍽 {r.desired_dish}</span>}
+                                </div>
                               )}
                             </div>
-                            {r.status === 'confirmed' && (
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  onClick={() => handleStatusChange(r.id, 'no_show')}
-                                  className="rounded-[0.7rem] border border-amber-400/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 hover:bg-amber-500/20 transition"
-                                >
-                                  No Show
-                                </button>
-                                <button
-                                  onClick={() => handleStatusChange(r.id, 'cancelled')}
-                                  className="rounded-[0.7rem] border border-red-400/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20 transition"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {/* Edit button — always visible */}
+                              <button
+                                onClick={() => { setEditingReservation(r); setShowResForm(false); }}
+                                className="rounded-[0.7rem] border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-slate-300 hover:bg-white/[0.10] transition flex items-center gap-1"
+                              >
+                                <Pencil className="h-3 w-3" />Edit
+                              </button>
+                              {r.status === 'confirmed' && (
+                                <>
+                                  <button
+                                    onClick={() => handleStatusChange(r.id, 'no_show')}
+                                    className="rounded-[0.7rem] border border-amber-400/20 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-300 hover:bg-amber-500/20 transition"
+                                  >
+                                    No Show
+                                  </button>
+                                  <button
+                                    onClick={() => handleStatusChange(r.id, 'cancelled')}
+                                    className="rounded-[0.7rem] border border-red-400/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20 transition"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              )}
+                            </div>
                           </div>
                         ))}
                       </div>
