@@ -30,8 +30,11 @@ async function sendReservationSMS(
     const twilio = (await import('twilio')).default;
     const client = twilio(sid, token);
     await client.messages.create({ body, from, to: phone });
-  } catch (err) {
-    console.error('[SMS] Failed to send reservation confirmation:', err);
+    return { ok: true };
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    console.error('[SMS] Failed to send reservation confirmation:', msg);
+    return { ok: false, error: msg };
   }
 }
 
@@ -112,8 +115,9 @@ export async function POST(req: NextRequest) {
     if (error) throw error;
 
     // Send SMS confirmation if phone is provided
+    let smsResult: { ok: boolean; error?: string } | undefined;
     if (phone) {
-      await sendReservationSMS(
+      smsResult = await sendReservationSMS(
         phone,
         customer_name,
         clientRow.business_name || 'the restaurant',
@@ -123,7 +127,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ reservation: data }, { status: 201 });
+    return NextResponse.json({ reservation: data, sms: smsResult ?? null }, { status: 201 });
   } catch (e: any) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
