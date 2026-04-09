@@ -2,7 +2,11 @@
   "permissions": {
     "allow": [
       "Bash(npm list:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(vercel --version)",
+      "Bash(npx vercel:*)",
+      "Bash(npx tsc:*)",
+      "Bash(npx next:*)"
     ]
   }
 }

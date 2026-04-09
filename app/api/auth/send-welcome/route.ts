@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Resend } from 'resend';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 export async function POST(req: NextRequest) {
   try {
     const { email, business_name } = await req.json();
+    const resendApiKey = process.env.RESEND_API_KEY;
 
     if (!email) return NextResponse.json({ error: 'Missing email' }, { status: 400 });
+    if (!resendApiKey) {
+      return NextResponse.json({ ok: false, error: 'RESEND_API_KEY is not configured.' }, { status: 500 });
+    }
+
+    const resend = new Resend(resendApiKey);
 
     const { error } = await resend.emails.send({
       from: 'MG&CO Technologies <onboarding@mgco.tech>',

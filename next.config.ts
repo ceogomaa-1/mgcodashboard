@@ -1,8 +1,11 @@
 import type { NextConfig } from "next";
+import path from "path";
 
 const nextConfig: NextConfig = {
-  // Silences the turbopack warning
-  turbopack: {},
+  // Keep Turbopack scoped to this project so it doesn't crawl parent dirs.
+  turbopack: {
+    root: path.join(__dirname),
+  },
 
   webpack: (config) => {
     config.watchOptions = {
