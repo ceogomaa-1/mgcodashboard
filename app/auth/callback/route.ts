@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { supabaseAdmin } from '@/lib/supabase/admin'
 
 export async function GET(req: Request) {
   const url = new URL(req.url)
@@ -10,6 +11,7 @@ export async function GET(req: Request) {
 
   const techopsRedirect = next || '/techops/dashboard'
   const clientRedirect = next || '/client/dashboard'
+  const salesRepRedirect = next || '/salesrep/dashboard'
 
   try {
     const supabase = await createClient()
@@ -31,13 +33,37 @@ export async function GET(req: Request) {
       return NextResponse.redirect(new URL(dest, url.origin))
     }
 
-    const salesRepRedirect = next || '/salesrep/dashboard'
+    const userId = data.session.user.id
+    const userEmail = data.session.user.email || ''
+    const userName =
+      data.session.user.user_metadata?.full_name ||
+      data.session.user.user_metadata?.name ||
+      userEmail.split('@')[0]
 
-    if (role === 'TECHOPS') return NextResponse.redirect(new URL(techopsRedirect, url.origin))
+    // ── Tag TechOps users so the Admin CRM picks them up automatically ──
+    if (role === 'TECHOPS') {
+      // 1. Stamp app_metadata so getTechOpsMembers() finds them via auth scan
+      await supabaseAdmin.auth.admin.updateUserById(userId, {
+        app_metadata: { role: 'techops' },
+      })
+
+      // 2. Upsert into techops_members table (same pattern as sales_reps)
+      await supabaseAdmin.from('techops_members').upsert(
+        {
+          email: userEmail.toLowerCase(),
+          full_name: String(userName),
+          role: 'TechOps Engineer',
+          status: 'active',
+        },
+        { onConflict: 'email', ignoreDuplicates: false }
+      )
+
+      return NextResponse.redirect(new URL(techopsRedirect, url.origin))
+    }
+
     if (role === 'CLIENT') return NextResponse.redirect(new URL(clientRedirect, url.origin))
     if (role === 'SALESREP') return NextResponse.redirect(new URL(salesRepRedirect, url.origin))
 
-    // If role missing, send somewhere safe
     return NextResponse.redirect(new URL('/', url.origin))
   } catch (e: any) {
     const msg = encodeURIComponent(e?.message || 'Auth callback failed')

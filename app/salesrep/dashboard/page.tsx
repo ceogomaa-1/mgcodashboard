@@ -17,6 +17,11 @@ import {
   Sparkles,
   Target,
   Users,
+  UserCircle,
+  Shield,
+  CalendarDays,
+  BarChart3,
+  X,
 } from 'lucide-react';
 
 type Submission = {
@@ -44,15 +49,25 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.
   rejected:  { label: 'Rejected',       color: 'text-red-300   bg-red-500/10   border-red-500/20',   icon: XCircle },
 };
 
+function genSalesId(uuid: string | null): string {
+  if (!uuid) return 'SALES-0000';
+  const hex = uuid.replace(/-/g, '').slice(0, 8);
+  const num = parseInt(hex, 16) % 10000;
+  return `SALES-${String(num).padStart(4, '0')}`;
+}
+
 export default function SalesRepDashboard() {
   const router = useRouter();
   const supabase = createClient();
 
   const [userEmail, setUserEmail] = useState('');
   const [repName, setRepName] = useState('');
+  const [repId, setRepId] = useState<string | null>(null);
+  const [repJoinedAt, setRepJoinedAt] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showProfile, setShowProfile] = useState(false);
 
   // Derived stats
   const thisMonthSubs = submissions.filter((s) => {
@@ -84,13 +99,14 @@ export default function SalesRepDashboard() {
       if (commsRes.ok) {
         const j = await commsRes.json();
         setCommissions(Array.isArray(j) ? j : j.commissions || []);
+      }
 
-        // Try to get rep name from commissions or set from email
-        const repRes = await fetch('/api/salesrep/me');
-        if (repRes.ok) {
-          const rep = await repRes.json();
-          setRepName(rep.full_name || '');
-        }
+      const repRes = await fetch('/api/salesrep/me');
+      if (repRes.ok) {
+        const rep = await repRes.json();
+        setRepName(rep.full_name || '');
+        setRepId(rep.id || null);
+        setRepJoinedAt(rep.created_at || null);
       }
 
       setLoading(false);
@@ -132,11 +148,11 @@ export default function SalesRepDashboard() {
               <Plus className="h-4 w-4" /> New Submission
             </Link>
             <button
-              onClick={handleSignOut}
-              className="flex items-center gap-2 rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-2 text-sm text-neutral-400 transition-colors hover:text-white"
+              onClick={() => setShowProfile(true)}
+              className="flex items-center gap-2 rounded-xl border border-violet-500/20 bg-violet-500/10 px-3 py-2 text-sm text-violet-300 transition-colors hover:bg-violet-500/20 hover:text-violet-200"
             >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:block">Sign Out</span>
+              <UserCircle className="h-4 w-4" />
+              <span className="hidden sm:block">My Profile</span>
             </button>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10 text-xs font-bold text-violet-300">
               {initials || 'SR'}
@@ -325,6 +341,98 @@ export default function SalesRepDashboard() {
           </div>
         </div>
       </main>
+
+      {/* My Profile modal */}
+      {showProfile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setShowProfile(false)} />
+          <div className="relative z-10 w-full max-w-md rounded-3xl border border-violet-500/20 bg-zinc-900 shadow-2xl overflow-hidden">
+            <div className="h-0.5 bg-gradient-to-r from-transparent via-violet-500/60 to-transparent" />
+
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
+              <h3 className="font-bold text-white">My Profile</h3>
+              <button onClick={() => setShowProfile(false)} className="rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-white/8 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {/* Avatar + name */}
+              <div className="flex items-center gap-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-violet-500/30 bg-violet-500/10 text-xl font-bold text-violet-300">
+                  {initials || 'SR'}
+                </div>
+                <div>
+                  <div className="text-lg font-bold text-white">{displayName}</div>
+                  <div className="text-sm text-neutral-400">{userEmail}</div>
+                  <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-violet-300">
+                    <Shield className="h-3 w-3" />
+                    Sales Representative
+                  </div>
+                </div>
+              </div>
+
+              {/* Employee ID */}
+              <div className="rounded-2xl border border-white/8 bg-zinc-800/50 px-5 py-4">
+                <div className="text-[10px] font-semibold uppercase tracking-widest text-neutral-500 mb-1">Employee ID</div>
+                <div className="text-lg font-mono font-bold text-violet-300">{genSalesId(repId)}</div>
+              </div>
+
+              {/* Info rows */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 text-sm">
+                  <CalendarDays className="h-4 w-4 text-neutral-500 shrink-0" />
+                  <span className="text-neutral-400">Date Joined</span>
+                  <span className="ml-auto font-medium text-white">
+                    {repJoinedAt
+                      ? new Date(repJoinedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+                      : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-sm">
+                  <div className="h-2 w-2 rounded-full bg-violet-400 shrink-0" />
+                  <span className="text-neutral-400">Status</span>
+                  <span className="ml-auto font-medium text-violet-300">Active</span>
+                </div>
+              </div>
+
+              {/* Performance */}
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <BarChart3 className="h-4 w-4 text-violet-400" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">My Performance</span>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-white/8 bg-zinc-800/40 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-white">{loading ? '—' : submissions.length}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-500">Submissions</div>
+                  </div>
+                  <div className="rounded-xl border border-white/8 bg-zinc-800/40 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-white">{loading ? '—' : thisMonthSubs.length}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-500">This Month</div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-500/15 bg-emerald-500/5 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-emerald-300">
+                      {loading ? '—' : submissions.filter(s => s.status === 'converted').length}
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-emerald-500/70">Converted</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sign out */}
+              <button
+                onClick={handleSignOut}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/15 hover:text-red-200"
+              >
+                <LogOut className="h-4 w-4" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

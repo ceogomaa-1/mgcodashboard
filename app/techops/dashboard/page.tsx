@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { createClient } from "@/lib/supabase/client";
 import {
   Inbox,
   Building2,
@@ -18,6 +19,11 @@ import {
   Eye,
   Globe,
   MapPin,
+  LogOut,
+  UserCircle,
+  Shield,
+  CalendarDays,
+  BarChart3,
 } from "lucide-react";
 
 type IntegrationRow = {
@@ -88,12 +94,35 @@ const SUB_STATUS: Record<string, { label: string; color: string }> = {
   rejected:  { label: 'Rejected',       color: 'text-red-300 bg-red-500/10 border-red-500/20' },
 };
 
+type TechOpsProfile = {
+  id: string | null;
+  email: string;
+  full_name: string;
+  role: string;
+  status: string;
+  joined_at: string;
+  total_clients: number;
+  total_submissions: number;
+  converted_count: number;
+};
+
+function genTechopsId(uuid: string | null): string {
+  if (!uuid) return "TCHOPS-0000";
+  const hex = uuid.replace(/-/g, "").slice(0, 8);
+  const num = parseInt(hex, 16) % 10000;
+  return `TCHOPS-${String(num).padStart(4, "0")}`;
+}
+
 export default function TechOpsDashboardPage() {
   const router = useRouter();
+  const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [error, setError] = useState<string>("");
+
+  const [showProfile, setShowProfile] = useState(false);
+  const [profile, setProfile] = useState<TechOpsProfile | null>(null);
 
   // Onboard box state
   const [submissions, setSubmissions] = useState<OnboardingSubmission[]>([]);
@@ -112,6 +141,16 @@ export default function TechOpsDashboardPage() {
   }, [clients]);
 
   const pendingSubsCount = submissions.filter(s => s.status === 'pending' || s.status === 'reviewing').length;
+
+  async function loadProfile() {
+    const res = await fetch("/api/techops/me");
+    if (res.ok) setProfile(await res.json());
+  }
+
+  async function handleSignOut() {
+    await supabase.auth.signOut();
+    router.push("/techops/login");
+  }
 
   async function load() {
     setLoading(true);
@@ -182,6 +221,7 @@ export default function TechOpsDashboardPage() {
   useEffect(() => {
     load();
     loadSubmissions();
+    loadProfile();
   }, []);
 
   const filteredSubs = submissions.filter(s =>
@@ -196,6 +236,17 @@ export default function TechOpsDashboardPage() {
         {/* Header */}
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-4">
+            {/* My Profile button */}
+            <button
+              onClick={() => setShowProfile(true)}
+              className="flex flex-col items-center gap-1 group"
+              title="My Profile"
+            >
+              <div className="h-12 w-12 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 flex items-center justify-center transition-colors group-hover:bg-emerald-500/20 group-hover:border-emerald-500/50">
+                <UserCircle className="h-6 w-6 text-emerald-400" />
+              </div>
+              <span className="text-[10px] text-emerald-400/70 font-medium tracking-wide group-hover:text-emerald-400 transition-colors">My Profile</span>
+            </button>
             <div className="h-12 w-12 rounded-2xl border border-white/10 bg-emerald-500/10 flex items-center justify-center">
               <div className="h-5 w-5 rounded-md bg-emerald-400/80" />
             </div>
@@ -438,6 +489,98 @@ export default function TechOpsDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* My Profile modal */}
+      {showProfile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setShowProfile(false)} />
+          <div className="relative z-10 w-full max-w-md rounded-3xl border border-emerald-500/20 bg-zinc-900 shadow-2xl overflow-hidden">
+            <div className="h-0.5 bg-gradient-to-r from-transparent via-emerald-500/60 to-transparent" />
+
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-white/5 px-6 py-4">
+              <h3 className="font-bold text-white">My Profile</h3>
+              <button onClick={() => setShowProfile(false)} className="rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-white/8 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {/* Avatar + name */}
+              <div className="flex items-center gap-4">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-xl font-bold text-emerald-300">
+                  {profile
+                    ? profile.full_name.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2)
+                    : "—"}
+                </div>
+                <div>
+                  <div className="text-lg font-bold text-white">{profile?.full_name || "—"}</div>
+                  <div className="text-sm text-neutral-400">{profile?.email || "—"}</div>
+                  <div className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                    <Shield className="h-3 w-3" />
+                    {profile?.role || "TechOps Engineer"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Employee ID */}
+              <div className="rounded-2xl border border-white/8 bg-zinc-800/50 px-5 py-4">
+                <div className="text-[10px] font-semibold uppercase tracking-widest text-neutral-500 mb-1">Employee ID</div>
+                <div className="text-lg font-mono font-bold text-emerald-300">{genTechopsId(profile?.id ?? null)}</div>
+              </div>
+
+              {/* Info rows */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 text-sm">
+                  <CalendarDays className="h-4 w-4 text-neutral-500 shrink-0" />
+                  <span className="text-neutral-400">Date Joined</span>
+                  <span className="ml-auto font-medium text-white">
+                    {profile?.joined_at
+                      ? new Date(profile.joined_at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })
+                      : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-sm">
+                  <div className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="text-neutral-400">Status</span>
+                  <span className="ml-auto font-medium text-emerald-300 capitalize">{profile?.status || "—"}</span>
+                </div>
+              </div>
+
+              {/* Performance */}
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <BarChart3 className="h-4 w-4 text-emerald-400" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">Performance</span>
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-xl border border-white/8 bg-zinc-800/40 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-white">{profile?.total_clients ?? "—"}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-500">Total Clients</div>
+                  </div>
+                  <div className="rounded-xl border border-white/8 bg-zinc-800/40 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-white">{profile?.total_submissions ?? "—"}</div>
+                    <div className="mt-0.5 text-[10px] text-neutral-500">Submissions</div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-500/15 bg-emerald-500/5 p-3 text-center">
+                    <div className="text-2xl font-extrabold text-emerald-300">{profile?.converted_count ?? "—"}</div>
+                    <div className="mt-0.5 text-[10px] text-emerald-500/70">Converted</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sign out */}
+              <button
+                onClick={handleSignOut}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-red-500/20 bg-red-500/5 px-4 py-3 text-sm font-medium text-red-300 transition-colors hover:bg-red-500/15 hover:text-red-200"
+              >
+                <LogOut className="h-4 w-4" />
+                Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Submission detail modal */}
       {selectedSub && (
