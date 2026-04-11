@@ -2,9 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-
-// UI
 import { Button } from "@/components/ui/button";
+import {
+  Inbox,
+  Building2,
+  User,
+  Phone,
+  Mail,
+  Clock,
+  ChevronDown,
+  ChevronUp,
+  X,
+  CheckCircle2,
+  XCircle,
+  Eye,
+  Globe,
+  MapPin,
+} from "lucide-react";
 
 type IntegrationRow = {
   client_id: string;
@@ -29,8 +43,35 @@ type ClientRow = {
   status: string | null;
   created_at?: string;
   updated_at?: string;
-
   integrations?: IntegrationRow | null;
+};
+
+type OnboardingSubmission = {
+  id: string;
+  sales_rep_email: string | null;
+  sales_rep_name: string | null;
+  business_name: string;
+  owner_name: string;
+  owner_email: string;
+  phone: string;
+  industry: string;
+  website: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  business_hours: string | null;
+  monthly_call_volume: string | null;
+  current_setup: string | null;
+  pain_points: string | null;
+  services_interested: string[] | null;
+  monthly_budget: string | null;
+  contract_length: string | null;
+  referral_source: string | null;
+  notes: string | null;
+  status: string;
+  techops_notes: string | null;
+  created_at: string;
 };
 
 function pillClass(kind: "base" | "green" | "blue") {
@@ -39,12 +80,29 @@ function pillClass(kind: "base" | "green" | "blue") {
   return "border-white/10 bg-white/5 text-white";
 }
 
+const SUB_STATUS: Record<string, { label: string; color: string }> = {
+  pending:   { label: 'Pending Review', color: 'text-amber-300 bg-amber-500/10 border-amber-500/20' },
+  reviewing: { label: 'In Review',      color: 'text-sky-300 bg-sky-500/10 border-sky-500/20' },
+  approved:  { label: 'Approved',       color: 'text-violet-300 bg-violet-500/10 border-violet-500/20' },
+  converted: { label: 'Converted',      color: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' },
+  rejected:  { label: 'Rejected',       color: 'text-red-300 bg-red-500/10 border-red-500/20' },
+};
+
 export default function TechOpsDashboardPage() {
   const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [error, setError] = useState<string>("");
+
+  // Onboard box state
+  const [submissions, setSubmissions] = useState<OnboardingSubmission[]>([]);
+  const [subsLoading, setSubsLoading] = useState(true);
+  const [subsError, setSubsError] = useState("");
+  const [selectedSub, setSelectedSub] = useState<OnboardingSubmission | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [noteInput, setNoteInput] = useState("");
 
   const stats = useMemo(() => {
     const total = clients.length;
@@ -53,20 +111,14 @@ export default function TechOpsDashboardPage() {
     return { total, cal, ret };
   }, [clients]);
 
+  const pendingSubsCount = submissions.filter(s => s.status === 'pending' || s.status === 'reviewing').length;
+
   async function load() {
     setLoading(true);
     setError("");
-
     try {
       const res = await fetch("/api/techops/clients/list", { cache: "no-store" });
-      if (!res.ok) {
-        const t = await res.text();
-        setError(t || "Failed to load clients");
-        setClients([]);
-        setLoading(false);
-        return;
-      }
-
+      if (!res.ok) { setError(await res.text() || "Failed to load clients"); setClients([]); setLoading(false); return; }
       const json = await res.json();
       const list = Array.isArray(json) ? json : Array.isArray(json?.clients) ? json.clients : [];
       setClients(list);
@@ -78,25 +130,49 @@ export default function TechOpsDashboardPage() {
     }
   }
 
-  async function deleteClient(clientId: string, label: string) {
-    const ok = confirm(
-      `Delete client "${label}"?\n\nThis will delete the client row + integrations row.`
-    );
-    if (!ok) return;
+  async function loadSubmissions() {
+    setSubsLoading(true);
+    setSubsError("");
+    try {
+      const res = await fetch("/api/techops/onboarding-submissions", { cache: "no-store" });
+      if (!res.ok) { setSubsError("Failed to load submissions"); setSubsLoading(false); return; }
+      const json = await res.json();
+      setSubmissions(Array.isArray(json) ? json : []);
+    } catch {
+      setSubsError("Failed to load submissions");
+    } finally {
+      setSubsLoading(false);
+    }
+  }
 
+  async function updateStatus(id: string, status: string, techops_notes?: string) {
+    setUpdatingId(id);
+    try {
+      const res = await fetch("/api/techops/onboarding-submissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status, techops_notes }),
+      });
+      if (!res.ok) { alert("Update failed"); return; }
+      await loadSubmissions();
+      if (selectedSub?.id === id) {
+        setSelectedSub(prev => prev ? { ...prev, status, techops_notes: techops_notes ?? prev.techops_notes } : null);
+      }
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function deleteClient(clientId: string, label: string) {
+    const ok = confirm(`Delete client "${label}"?\n\nThis will delete the client row + integrations row.`);
+    if (!ok) return;
     try {
       const res = await fetch("/api/techops/clients/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clientId }),
       });
-
-      if (!res.ok) {
-        const t = await res.text();
-        alert(t || "Delete failed");
-        return;
-      }
-
+      if (!res.ok) { alert(await res.text() || "Delete failed"); return; }
       await load();
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : "Delete failed");
@@ -105,10 +181,16 @@ export default function TechOpsDashboardPage() {
 
   useEffect(() => {
     load();
+    loadSubmissions();
   }, []);
 
+  const filteredSubs = submissions.filter(s =>
+    statusFilter === "all" || s.status === statusFilter
+  );
+
+  const fmt = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
   return (
-    // ✅ SAME “Client Dashboard” vibe: dark gradient + subtle glow
     <div className="min-h-screen bg-gradient-to-b from-black via-black to-emerald-950/30">
       <div className="mx-auto max-w-6xl px-6 py-10 text-white">
         {/* Header */}
@@ -117,11 +199,9 @@ export default function TechOpsDashboardPage() {
             <div className="h-12 w-12 rounded-2xl border border-white/10 bg-emerald-500/10 flex items-center justify-center">
               <div className="h-5 w-5 rounded-md bg-emerald-400/80" />
             </div>
-
             <div>
               <h1 className="text-3xl font-semibold tracking-tight">TechOps Dashboard</h1>
               <div className="mt-1 text-sm opacity-70">Manage clients + integrations status</div>
-
               <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
                 <span className={`rounded-full border px-3 py-1 ${pillClass("base")}`}>
                   Total: <span className="font-medium">{stats.total}</span>
@@ -135,11 +215,8 @@ export default function TechOpsDashboardPage() {
               </div>
             </div>
           </div>
-
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={load}>
-              Refresh
-            </Button>
+            <Button variant="secondary" onClick={load}>Refresh</Button>
             <Button variant="secondary" onClick={() => router.push("/techops/ai-agent-playground")}>
               AI Agent Playground
             </Button>
@@ -147,12 +224,154 @@ export default function TechOpsDashboardPage() {
           </div>
         </div>
 
-        {/* Error */}
-        {error ? (
-          <div className="mt-6 rounded-2xl border border-red-400/20 bg-red-500/10 p-4 text-sm text-red-200">
-            {error}
+        {error && (
+          <div className="mt-6 rounded-2xl border border-red-400/20 bg-red-500/10 p-4 text-sm text-red-200">{error}</div>
+        )}
+
+        {/* ── NEW CLIENTS ONBOARD BOX ── */}
+        <div className="mt-8 rounded-2xl border border-violet-500/20 bg-violet-500/5">
+          <div className="flex items-center justify-between border-b border-violet-500/15 px-6 py-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10">
+                <Inbox className="h-4 w-4 text-violet-400" />
+              </div>
+              <div>
+                <div className="font-semibold text-white flex items-center gap-2">
+                  New Clients Onboard Box
+                  {pendingSubsCount > 0 && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 px-1.5 text-[10px] font-bold text-white">
+                      {pendingSubsCount}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-neutral-500">
+                  Client intake forms submitted by the Sales team — read only
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value)}
+                className="rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-violet-500/40 [&>option]:bg-zinc-800"
+              >
+                <option value="all">All Statuses</option>
+                {Object.entries(SUB_STATUS).map(([k, v]) => (
+                  <option key={k} value={k}>{v.label}</option>
+                ))}
+              </select>
+              <Button variant="secondary" onClick={loadSubmissions} className="text-xs">Refresh</Button>
+            </div>
           </div>
-        ) : null}
+
+          {subsLoading ? (
+            <div className="px-6 py-8 text-sm text-neutral-600">Loading submissions…</div>
+          ) : subsError ? (
+            <div className="px-6 py-4 text-sm text-red-300">{subsError}</div>
+          ) : filteredSubs.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <Inbox className="mx-auto mb-2 h-8 w-8 text-neutral-700" />
+              <p className="text-sm text-neutral-600">
+                {submissions.length === 0 ? "No onboarding submissions yet." : "No results match the current filter."}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/5">
+              {filteredSubs.map((sub) => {
+                const cfg = SUB_STATUS[sub.status] || SUB_STATUS.pending;
+                return (
+                  <div key={sub.id} className="px-6 py-4">
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="font-semibold text-white">{sub.business_name}</span>
+                          <span className="text-xs text-neutral-600">{sub.industry}</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-3 text-xs text-neutral-500 flex-wrap">
+                          <span className="flex items-center gap-1"><User className="h-3 w-3" />{sub.owner_name}</span>
+                          <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{sub.owner_email}</span>
+                          <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{sub.phone}</span>
+                          {sub.sales_rep_name && <span className="text-violet-400">via {sub.sales_rep_name}</span>}
+                        </div>
+                        {sub.techops_notes && (
+                          <div className="mt-2 text-xs text-sky-300 italic">{sub.techops_notes}</div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.color}`}>
+                          {cfg.label}
+                        </span>
+                        <span className="text-xs text-neutral-600">{fmt(sub.created_at)}</span>
+                        <button
+                          onClick={() => { setSelectedSub(sub); setNoteInput(sub.techops_notes || ''); }}
+                          className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-neutral-400 transition-colors hover:bg-white/10 hover:text-white"
+                        >
+                          <Eye className="h-3 w-3" /> View
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Quick status actions */}
+                    {sub.status === 'pending' && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          onClick={() => updateStatus(sub.id, 'reviewing')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-sky-500/20 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition-colors hover:bg-sky-500/20 disabled:opacity-50"
+                        >
+                          Mark In Review
+                        </button>
+                        <button
+                          onClick={() => updateStatus(sub.id, 'rejected')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                    {sub.status === 'reviewing' && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          onClick={() => updateStatus(sub.id, 'approved')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-violet-500/20 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/20 disabled:opacity-50"
+                        >
+                          <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Approve</span>
+                        </button>
+                        <button
+                          onClick={() => updateStatus(sub.id, 'rejected')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          <span className="flex items-center gap-1"><XCircle className="h-3 w-3" /> Reject</span>
+                        </button>
+                        <button
+                          onClick={() => updateStatus(sub.id, 'converted')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          Mark Converted
+                        </button>
+                      </div>
+                    )}
+                    {sub.status === 'approved' && (
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          onClick={() => updateStatus(sub.id, 'converted')}
+                          disabled={updatingId === sub.id}
+                          className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          Mark as Converted → Create Account
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         {/* Clients */}
         <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-6">
@@ -164,18 +383,14 @@ export default function TechOpsDashboardPage() {
           {loading ? (
             <div className="mt-6 text-sm opacity-70">Loading clients…</div>
           ) : clients.length === 0 ? (
-            <div className="mt-6 rounded-xl border border-white/10 bg-black/20 p-4 text-sm opacity-70">
-              No clients found.
-            </div>
+            <div className="mt-6 rounded-xl border border-white/10 bg-black/20 p-4 text-sm opacity-70">No clients found.</div>
           ) : (
             <div className="mt-6 space-y-3">
               {clients.map((c) => {
                 const calConnected = !!c.integrations?.google_calendar_connected;
                 const retConnected = !!c.integrations?.retell_connected;
                 const label = c.business_name || c.owner_email || c.id;
-
                 return (
-                  // ✅ Same dark “glass” card as Client Dashboard (bg-black/20, border-white/10)
                   <div
                     key={c.id}
                     onClick={() => router.push(`/techops/clients/${c.id}`)}
@@ -183,38 +398,21 @@ export default function TechOpsDashboardPage() {
                   >
                     <div className="flex items-start justify-between gap-4 flex-wrap">
                       <div>
-                        <div className="text-base font-semibold">
-                          {c.business_name || "(No business name)"}
-                        </div>
-                        <div className="mt-1 text-sm opacity-70">
-                          {c.owner_email || "(No owner email)"}
-                        </div>
-
+                        <div className="text-base font-semibold">{c.business_name || "(No business name)"}</div>
+                        <div className="mt-1 text-sm opacity-70">{c.owner_email || "(No owner email)"}</div>
                         <div className="mt-1 text-xs opacity-60">
-                          {c.industry || "—"}
-                          {" • "}
-                          {c.phone_number || "—"}
+                          {c.industry || "—"}{" • "}{c.phone_number || "—"}
                         </div>
-
                         <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
                           <span className={`rounded-full border px-3 py-1 ${pillClass("base")}`}>
                             Status: <span className="font-medium">{c.status || "—"}</span>
                           </span>
-
                           <span className={`rounded-full border px-3 py-1 ${pillClass("green")}`}>
-                            Calendar:{" "}
-                            <span className="font-medium">
-                              {calConnected ? "Connected" : "Not connected"}
-                            </span>
+                            Calendar: <span className="font-medium">{calConnected ? "Connected" : "Not connected"}</span>
                           </span>
-
                           <span className={`rounded-full border px-3 py-1 ${pillClass("blue")}`}>
-                            Retell:{" "}
-                            <span className="font-medium">
-                              {retConnected ? "Connected" : "Not connected"}
-                            </span>
+                            Retell: <span className="font-medium">{retConnected ? "Connected" : "Not connected"}</span>
                           </span>
-
                           {!!c.integrations?.google_calendar_embed_url && (
                             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-white">
                               Embed: <span className="font-medium">Yes</span>
@@ -222,24 +420,11 @@ export default function TechOpsDashboardPage() {
                           )}
                         </div>
                       </div>
-
                       <div className="flex items-center gap-2">
+                        <Button variant="secondary" onClick={e => { e.stopPropagation(); router.push(`/techops/clients/${c.id}`); }}>Open</Button>
                         <Button
                           variant="secondary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            router.push(`/techops/clients/${c.id}`);
-                          }}
-                        >
-                          Open
-                        </Button>
-
-                        <Button
-                          variant="secondary"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteClient(c.id, label);
-                          }}
+                          onClick={e => { e.stopPropagation(); deleteClient(c.id, label); }}
                           className="border border-red-400/30 bg-red-500/10 hover:bg-red-500/20 text-red-200"
                         >
                           Delete
@@ -253,6 +438,114 @@ export default function TechOpsDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Submission detail modal */}
+      {selectedSub && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setSelectedSub(null)} />
+          <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-white/10 bg-zinc-900 shadow-2xl">
+            <div className="h-0.5 bg-gradient-to-r from-transparent via-violet-500/60 to-transparent" />
+            <div className="sticky top-0 flex items-center justify-between border-b border-white/5 bg-zinc-900/95 px-6 py-4 backdrop-blur-sm">
+              <h3 className="font-bold text-white">{selectedSub.business_name}</h3>
+              <button onClick={() => setSelectedSub(null)} className="rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-white/8 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-sm">
+              {/* Status badge */}
+              {(() => {
+                const cfg = SUB_STATUS[selectedSub.status] || SUB_STATUS.pending;
+                return (
+                  <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${cfg.color}`}>
+                    {cfg.label}
+                  </span>
+                );
+              })()}
+
+              {/* TechOps notes editor */}
+              <div>
+                <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-neutral-500">TechOps Notes (internal)</label>
+                <textarea
+                  value={noteInput}
+                  onChange={e => setNoteInput(e.target.value)}
+                  placeholder="Add notes for the team…"
+                  rows={2}
+                  className="w-full rounded-xl border border-white/10 bg-zinc-800/60 px-4 py-2.5 text-sm text-white placeholder:text-neutral-600 outline-none focus:border-violet-500/40 resize-none"
+                />
+                <button
+                  onClick={() => updateStatus(selectedSub.id, selectedSub.status, noteInput)}
+                  disabled={updatingId === selectedSub.id}
+                  className="mt-2 rounded-xl border border-violet-500/20 bg-violet-500/10 px-4 py-2 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/20 disabled:opacity-50"
+                >
+                  Save Note
+                </button>
+              </div>
+
+              {/* Read-only fields */}
+              <InfoSection title="Business Information" icon={Building2}>
+                <Row label="Industry" value={selectedSub.industry} />
+                <Row label="Owner" value={selectedSub.owner_name} />
+                <Row label="Email" value={selectedSub.owner_email} />
+                <Row label="Phone" value={selectedSub.phone} />
+                {selectedSub.website && <Row label="Website" value={selectedSub.website} />}
+                {selectedSub.city && <Row label="Location" value={[selectedSub.address, selectedSub.city, selectedSub.state, selectedSub.zip_code].filter(Boolean).join(', ')} />}
+              </InfoSection>
+
+              <InfoSection title="Operations" icon={Clock}>
+                <Row label="Business Hours" value={selectedSub.business_hours || ''} />
+                <Row label="Monthly Calls" value={selectedSub.monthly_call_volume || ''} />
+                <Row label="Current Setup" value={selectedSub.current_setup || ''} />
+                {selectedSub.pain_points && <Row label="Pain Points" value={selectedSub.pain_points} />}
+              </InfoSection>
+
+              <InfoSection title="Services & Deal" icon={CheckCircle2}>
+                {selectedSub.services_interested && selectedSub.services_interested.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedSub.services_interested.map(s => (
+                      <span key={s} className="rounded-full border border-violet-500/20 bg-violet-500/10 px-2.5 py-0.5 text-xs text-violet-200">{s}</span>
+                    ))}
+                  </div>
+                )}
+                <Row label="Budget" value={selectedSub.monthly_budget || ''} />
+                {selectedSub.contract_length && <Row label="Contract" value={selectedSub.contract_length} />}
+                <Row label="Referred by" value={selectedSub.referral_source || ''} />
+                {selectedSub.notes && <Row label="Notes" value={selectedSub.notes} />}
+              </InfoSection>
+
+              {selectedSub.sales_rep_name && (
+                <p className="text-xs text-neutral-600">
+                  Submitted by <span className="text-violet-400">{selectedSub.sales_rep_name}</span> ({selectedSub.sales_rep_email}) on {new Date(selectedSub.created_at).toLocaleDateString()}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InfoSection({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-2">
+        <Icon className="h-3.5 w-3.5 text-violet-400" />
+        <span className="text-xs font-semibold uppercase tracking-wider text-neutral-500">{title}</span>
+      </div>
+      <div className="space-y-1.5 rounded-xl border border-white/5 bg-zinc-800/30 p-4">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  if (!value) return null;
+  return (
+    <div className="flex gap-3 text-sm">
+      <span className="w-28 shrink-0 text-neutral-500">{label}</span>
+      <span className="text-neutral-200">{value}</span>
     </div>
   );
 }

@@ -31,8 +31,11 @@ export async function GET(req: Request) {
       return NextResponse.redirect(new URL(dest, url.origin))
     }
 
+    const salesRepRedirect = next || '/salesrep/dashboard'
+
     if (role === 'TECHOPS') return NextResponse.redirect(new URL(techopsRedirect, url.origin))
     if (role === 'CLIENT') return NextResponse.redirect(new URL(clientRedirect, url.origin))
+    if (role === 'SALESREP') return NextResponse.redirect(new URL(salesRepRedirect, url.origin))
 
     // If role missing, send somewhere safe
     return NextResponse.redirect(new URL('/', url.origin))
