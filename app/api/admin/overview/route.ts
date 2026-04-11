@@ -43,6 +43,7 @@ type TechOpsMember = {
   joined_at: string;
   source: 'directory' | 'auth' | 'env';
   auth_user_id?: string | null;
+  last_sign_in_at?: string | null;
 };
 
 type TechOpsPerformance = TechOpsMember & {
@@ -65,6 +66,7 @@ type AuthUser = {
   email?: string | null;
   created_at?: string | null;
   banned_until?: string | null;
+  last_sign_in_at?: string | null;
   app_metadata?: Record<string, unknown>;
   user_metadata?: Record<string, unknown>;
 };
@@ -235,6 +237,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       joined_at: member.joined_at || member.created_at || new Date().toISOString(),
       source: 'directory',
       auth_user_id: null,
+      last_sign_in_at: null,
     });
   }
 
@@ -265,6 +268,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
         full_name: existing.full_name || String(fullName),
         status: existing.status || (user?.banned_until ? 'inactive' : 'active'),
         auth_user_id: user.id,
+        last_sign_in_at: user.last_sign_in_at || existing.last_sign_in_at || null,
       });
       continue;
     }
@@ -278,6 +282,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       joined_at: user?.created_at || new Date().toISOString(),
       source: 'auth',
       auth_user_id: user.id,
+      last_sign_in_at: user.last_sign_in_at || null,
     });
   }
 
@@ -292,6 +297,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       joined_at: new Date().toISOString(),
       source: 'env',
       auth_user_id: null,
+      last_sign_in_at: null,
     });
   }
 
