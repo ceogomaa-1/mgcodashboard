@@ -8,7 +8,9 @@
       "Bash(npx tsc:*)",
       "Bash(npx next:*)",
       "WebFetch(domain:forms.clickup.com)",
-      "WebFetch(domain:mgco-sales-platform.base44.app)"
+      "WebFetch(domain:mgco-sales-platform.base44.app)",
+      "Bash(node -e \"const QRCode = require\\('qrcode'\\); console.log\\('qrcode OK', typeof QRCode.toDataURL\\)\")",
+      "Bash(node -e \"const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let s = ''; for\\(let i=0;i<32;i++\\) s += chars[Math.floor\\(Math.random\\(\\)*32\\)]; console.log\\(s\\);\")"
     ]
   }
 }

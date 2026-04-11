@@ -1,0 +1,30 @@
+-- Admin Portal schema
+-- No additional tables required — the admin dashboard reads from:
+--   public.sales_reps         (sales team + performance)
+--   public.onboarding_submissions  (leads + conversion)
+--   public.sales_commissions  (deal values + commission)
+--   public.clients            (active clients)
+--
+-- Auth is handled via:
+--   ADMIN_PASSCODE env var  (defaults to mgco303)
+--   ADMIN_TOTP_SECRET env var  (base32 secret for Microsoft Authenticator)
+--   Stripe REST API via STRIPE_SECRET_KEY env var
+--
+-- ── Required env vars ────────────────────────────────────────────────────────
+-- ADMIN_PASSCODE=mgco303
+-- ADMIN_TOTP_SECRET=<your-base32-secret>   # generate one below
+-- STRIPE_SECRET_KEY=sk_live_...            # from Stripe dashboard
+--
+-- ── Generating your TOTP secret ──────────────────────────────────────────────
+-- Run this in Node.js to generate a random base32 secret:
+--
+--   node -e "
+--     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+--     let s = '';
+--     for(let i=0;i<32;i++) s += chars[Math.floor(Math.random()*32)];
+--     console.log(s);
+--   "
+--
+-- Copy the output and set as ADMIN_TOTP_SECRET in your .env.local
+-- Then go to /admin/login → scan the QR code with Microsoft Authenticator once
+-- ─────────────────────────────────────────────────────────────────────────────
