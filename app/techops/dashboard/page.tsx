@@ -526,7 +526,7 @@ export default function TechOpsDashboardPage() {
   );
 }
 
-function InfoSection({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+function InfoSection({ title, icon: Icon, children }: { title: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
   return (
     <div>
       <div className="mb-2 flex items-center gap-2">

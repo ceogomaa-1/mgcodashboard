@@ -28,7 +28,7 @@ type Commission = {
   created_at: string;
 };
 
-const STATUS: Record<string, { label: string; color: string; icon: React.ElementType }> = {
+const STATUS: Record<string, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   pending:  { label: 'Pending Approval', color: 'text-amber-300 bg-amber-500/10 border-amber-500/20',    icon: Clock },
   approved: { label: 'Approved',         color: 'text-violet-300 bg-violet-500/10 border-violet-500/20', icon: CheckCircle2 },
   paid:     { label: 'Paid Out',          color: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20', icon: Banknote },

@@ -281,7 +281,7 @@ export default function SubmissionsPage() {
   );
 }
 
-function Section({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+function Section({ title, icon: Icon, children }: { title: string; icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
   return (
     <div>
       <div className="mb-3 flex items-center gap-2">
@@ -295,7 +295,7 @@ function Section({ title, icon: Icon, children }: { title: string; icon: React.E
   );
 }
 
-function Row({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ElementType }) {
+function Row({ label, value, icon: Icon }: { label: string; value: string; icon?: React.ComponentType<{ className?: string }> }) {
   if (!value) return null;
   return (
     <div className="flex gap-3 text-sm">

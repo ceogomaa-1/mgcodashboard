@@ -36,7 +36,7 @@ type Commission = {
   created_at: string;
 };
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ElementType }> = {
+const STATUS_CONFIG: Record<string, { label: string; color: string; icon: React.ComponentType<{ className?: string }> }> = {
   pending:   { label: 'Pending Review', color: 'text-amber-300 bg-amber-500/10 border-amber-500/20', icon: Clock },
   reviewing: { label: 'Reviewing',      color: 'text-sky-300   bg-sky-500/10   border-sky-500/20',   icon: FileText },
   approved:  { label: 'Approved',       color: 'text-violet-300 bg-violet-500/10 border-violet-500/20', icon: CheckCircle2 },
@@ -338,7 +338,7 @@ function StatCard({
   sub,
   highlight,
 }: {
-  icon: React.ElementType;
+  icon: React.ComponentType<{ className?: string }>;
   iconColor: string;
   iconBg: string;
   label: string;

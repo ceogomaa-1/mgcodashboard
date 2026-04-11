@@ -460,7 +460,7 @@ function Field({
   children,
   className = '',
 }: {
-  icon: React.ElementType;
+  icon: React.ComponentType<{ className?: string }>;
   label: string;
   required?: boolean;
   children: React.ReactNode;
