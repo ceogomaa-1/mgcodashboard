@@ -1,20 +1,96 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { verifySessionToken, COOKIE_NAME } from '@/lib/admin/totp';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 
 const CEO_PROFIT_RATE = 0.7;
+const TECHOPS_EMAILS = (process.env.TECHOPS_EMAILS || '')
+  .split(',')
+  .map((value) => value.trim().toLowerCase())
+  .filter(Boolean);
 
-function getSupabase() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } }
-  );
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+type StripeOverview = {
+  totalRevenue: number;
+  revenueMtd: number;
+  profitMtd: number;
+  monthlyChart: {
+    month: string;
+    year: string;
+    revenue: number;
+    profit: number;
+  }[];
+};
+
+type StripeStatus = {
+  ok: boolean;
+  reason: 'ok' | 'missing' | 'invalid_key' | 'request_failed';
+  message: string;
+};
+
+type StripeFetchResult = {
+  data: StripeOverview | null;
+  status: StripeStatus;
+};
+
+type TechOpsMember = {
+  id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  status: string;
+  joined_at: string;
+  source: 'directory' | 'auth' | 'env';
+};
+
+type StripeCharge = {
+  amount: number;
+  created: number;
+  status: string;
+};
+
+type AuthUser = {
+  id: string;
+  email?: string | null;
+  created_at?: string | null;
+  banned_until?: string | null;
+  app_metadata?: Record<string, unknown>;
+  user_metadata?: Record<string, unknown>;
+};
+
+function fallbackNameFromEmail(email: string) {
+  const localPart = email.split('@')[0] || 'TechOps';
+  return localPart
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((chunk) => chunk.charAt(0).toUpperCase() + chunk.slice(1))
+    .join(' ');
 }
 
-async function fetchStripeData() {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) return null;
+async function fetchStripeData(): Promise<StripeFetchResult> {
+  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!key) {
+    return {
+      data: null,
+      status: {
+        ok: false,
+        reason: 'missing',
+        message: 'Server is missing STRIPE_SECRET_KEY.',
+      },
+    };
+  }
+
+  if (!key.startsWith('sk_')) {
+    return {
+      data: null,
+      status: {
+        ok: false,
+        reason: 'invalid_key',
+        message: 'Stripe secret key must start with sk_.',
+      },
+    };
+  }
 
   try {
     const yearAgo = Math.floor(Date.now() / 1000) - 365 * 24 * 3600;
@@ -27,11 +103,28 @@ async function fetchStripeData() {
 
     const res = await fetch(`https://api.stripe.com/v1/charges?${params}`, {
       headers: { Authorization: `Bearer ${key}` },
+      cache: 'no-store',
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let detail = `Stripe API request failed (${res.status}).`;
+      try {
+        const body = await res.json();
+        const stripeMessage = body?.error?.message;
+        if (stripeMessage) detail = stripeMessage;
+      } catch {}
+      return {
+        data: null,
+        status: {
+          ok: false,
+          reason: 'request_failed',
+          message: detail,
+        },
+      };
+    }
 
-    const { data: charges = [] } = await res.json();
-    const succeeded = charges.filter((c: any) => c.status === 'succeeded');
+    const body = await res.json() as { data?: StripeCharge[] };
+    const charges = body.data || [];
+    const succeeded = charges.filter((c) => c.status === 'succeeded');
 
     // Monthly buckets
     const buckets: Record<string, number> = {};
@@ -67,14 +160,125 @@ async function fetchStripeData() {
     const revMtd = Math.round((buckets[mtdKey] || 0) * 100) / 100;
 
     return {
-      totalRevenue: Math.round(totalRevenue * 100) / 100,
-      revenueMtd: revMtd,
-      profitMtd: Math.round(revMtd * CEO_PROFIT_RATE * 100) / 100,
-      monthlyChart: months,
+      data: {
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        revenueMtd: revMtd,
+        profitMtd: Math.round(revMtd * CEO_PROFIT_RATE * 100) / 100,
+        monthlyChart: months,
+      },
+      status: {
+        ok: true,
+        reason: 'ok',
+        message: succeeded.length > 0 ? 'Stripe connected.' : 'Stripe connected, no charges yet.',
+      },
     };
   } catch {
-    return null;
+    return {
+      data: null,
+      status: {
+        ok: false,
+        reason: 'request_failed',
+        message: 'Stripe request failed unexpectedly.',
+      },
+    };
   }
+}
+
+async function listAuthUsers() {
+  const users: AuthUser[] = [];
+  let page = 1;
+  let lastPage = 1;
+
+  do {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
+    if (error) break;
+    const batch = (data?.users || []) as AuthUser[];
+    users.push(...batch);
+    lastPage = data?.lastPage || page;
+    if (batch.length === 0) break;
+    page += 1;
+  } while (page <= lastPage);
+
+  return users;
+}
+
+async function getTechOpsMembers(): Promise<TechOpsMember[]> {
+  const { data: storedMembers } = await supabaseAdmin
+    .from('techops_members')
+    .select('*')
+    .order('joined_at', { ascending: false });
+
+  const membersByEmail = new Map<string, TechOpsMember>();
+
+  for (const member of storedMembers || []) {
+    const email = String(member.email || '').trim().toLowerCase();
+    if (!email) continue;
+    membersByEmail.set(email, {
+      id: member.id,
+      email,
+      full_name: member.full_name || fallbackNameFromEmail(email),
+      role: member.role || 'TechOps Engineer',
+      status: member.status || 'active',
+      joined_at: member.joined_at || member.created_at || new Date().toISOString(),
+      source: 'directory',
+    });
+  }
+
+  const authUsers = await listAuthUsers();
+
+  for (const user of authUsers) {
+    const email = String(user?.email || '').trim().toLowerCase();
+    if (!email) continue;
+
+    const appRole = String(user?.app_metadata?.role || '').toLowerCase();
+    const userRole = String(user?.user_metadata?.role || '').toLowerCase();
+    const isTechOps =
+      appRole === 'techops' ||
+      userRole === 'techops' ||
+      TECHOPS_EMAILS.includes(email);
+
+    if (!isTechOps) continue;
+
+    const existing = membersByEmail.get(email);
+    if (existing) continue;
+
+    const fullName =
+      user?.user_metadata?.full_name ||
+      user?.user_metadata?.name ||
+      fallbackNameFromEmail(email);
+
+    membersByEmail.set(email, {
+      id: user.id,
+      email,
+      full_name: String(fullName),
+      role: appRole === 'techops' || userRole === 'techops' ? 'TechOps Engineer' : 'TechOps Access',
+      status: user?.banned_until ? 'inactive' : 'active',
+      joined_at: user?.created_at || new Date().toISOString(),
+      source: 'auth',
+    });
+  }
+
+  for (const email of TECHOPS_EMAILS) {
+    if (membersByEmail.has(email)) continue;
+    membersByEmail.set(email, {
+      id: `env:${email}`,
+      email,
+      full_name: fallbackNameFromEmail(email),
+      role: 'TechOps Access',
+      status: 'active',
+      joined_at: new Date().toISOString(),
+      source: 'env',
+    });
+  }
+
+  return Array.from(membersByEmail.values()).sort((a, b) => {
+    if (a.status === 'active' && b.status !== 'active') return -1;
+    if (a.status !== 'active' && b.status === 'active') return 1;
+    return new Date(b.joined_at).getTime() - new Date(a.joined_at).getTime();
+  });
 }
 
 export async function GET(req: NextRequest) {
@@ -83,15 +287,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const sb = getSupabase();
-
-  const [salesRes, submissionsRes, commissionsRes, clientsRes, techOpsRes, stripeData] =
+  const [salesRes, submissionsRes, commissionsRes, clientsRes, techOpsMembers, stripeResult] =
     await Promise.all([
-      sb.from('sales_reps').select('*').order('created_at', { ascending: false }),
-      sb.from('onboarding_submissions').select('*').order('created_at', { ascending: false }),
-      sb.from('sales_commissions').select('*').order('created_at', { ascending: false }),
-      sb.from('clients').select('id,business_name,owner_email,industry,status,created_at'),
-      sb.from('techops_members').select('*').order('joined_at', { ascending: false }),
+      supabaseAdmin.from('sales_reps').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('onboarding_submissions').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('sales_commissions').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('clients').select('id,business_name,owner_email,industry,status,created_at'),
+      getTechOpsMembers(),
       fetchStripeData(),
     ]);
 
@@ -99,7 +301,6 @@ export async function GET(req: NextRequest) {
   const submissions = submissionsRes.data || [];
   const commissions = commissionsRes.data || [];
   const clients = clientsRes.data || [];
-  const techOpsMembers = techOpsRes.data || [];
 
   // Sales rep performance
   const salesRepPerformance = salesReps.map((rep) => {
@@ -183,7 +384,8 @@ export async function GET(req: NextRequest) {
       totalSubmissions: submissions.length,
       conversionRate: convRate,
     },
-    stripe: stripeData,
+    stripe: stripeResult.data,
+    stripeStatus: stripeResult.status,
     salesRepPerformance,
     techOpsTeam: techOpsMembers,
     submissionsChart,

@@ -28,9 +28,11 @@ Required vars:
 - `SUPABASE_URL`
 - `SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `STRIPE_SECRET_KEY` for admin revenue analytics
 
 Optional:
 
+- `STRIPE_PUBLISHABLE_KEY`
 - `TECHOPS_EMAILS` comma-separated allowlist (if omitted, authenticated users are treated as TechOps in API fallback mode)
 - `AGENT_CALL_RATE_LIMIT_PER_MINUTE`
 - `OPENAI_WEEKLY_ANALYTICS_MODEL` (default `gpt-4.1`)

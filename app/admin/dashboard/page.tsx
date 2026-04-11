@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, LogOut, Crown, TrendingUp, Users,
-  Building2, Target, ChevronRight, Zap, Activity,
+  Building2, Target, Zap, Activity, ShieldCheck, AlertTriangle, Sparkles,
 } from 'lucide-react';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -18,7 +18,7 @@ type SalesRep = {
 };
 type TechOpsMember = {
   id: string; full_name: string; email: string; role: string;
-  status: string; joined_at: string;
+  status: string; joined_at: string; source: 'directory' | 'auth' | 'env';
 };
 type ActivityItem = {
   id: string; businessName: string; status: string;
@@ -32,6 +32,11 @@ type Data = {
     totalSubmissions: number; conversionRate: number;
   };
   stripe: { totalRevenue: number; revenueMtd: number; profitMtd: number; monthlyChart: MonthPoint[] } | null;
+  stripeStatus: {
+    ok: boolean;
+    reason: 'ok' | 'missing' | 'invalid_key' | 'request_failed';
+    message: string;
+  };
   salesRepPerformance: SalesRep[];
   techOpsTeam: TechOpsMember[];
   submissionsChart: { month: string; submitted: number; converted: number }[];
@@ -51,6 +56,14 @@ function timeAgo(iso: string) {
   if (d === 1) return 'Yesterday';
   return `${d}d ago`;
 }
+function formatShortDate(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+function techOpsSourceLabel(source: TechOpsMember['source']) {
+  if (source === 'directory') return 'Directory';
+  if (source === 'auth') return 'Auth';
+  return 'Allowlist';
+}
 const STATUS: Record<string, string> = {
   pending: 'bg-amber-400/10 text-amber-300 border-amber-400/20',
   reviewing: 'bg-sky-400/10 text-sky-300 border-sky-400/20',
@@ -61,22 +74,9 @@ const STATUS: Record<string, string> = {
   inactive: 'bg-zinc-400/10 text-zinc-400 border-zinc-400/20',
 };
 
-// ── Animated counter ─────────────────────────────────────────────────────────
-function useCountUp(target: number, duration = 1200) {
-  const [val, setVal] = useState(0);
-  useEffect(() => {
-    if (!target) { setVal(0); return; }
-    const start = Date.now();
-    const tick = () => {
-      const t = Math.min((Date.now() - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 4);
-      setVal(Math.floor(target * eased));
-      if (t < 1) requestAnimationFrame(tick);
-      else setVal(target);
-    };
-    requestAnimationFrame(tick);
-  }, [target, duration]);
-  return val;
+// ── Display helpers ──────────────────────────────────────────────────────────
+function useCountUp(target: number) {
+  return target;
 }
 
 // ── Smooth SVG area chart ────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ function AreaChart({ data, revenueColor = '#F59E0B', profitColor = '#8B5CF6' }: 
   data: MonthPoint[]; revenueColor?: string; profitColor?: string;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [tooltip, setTooltip] = useState<{ x: number; y: number; pt: MonthPoint } | null>(null);
+  const [tooltip, setTooltip] = useState<{ x: number; y: number; pt: MonthPoint; index: number } | null>(null);
   const W = 800; const H = 160; const pad = { t: 10, b: 28, l: 0, r: 0 };
   const maxVal = Math.max(...data.map(d => d.revenue), 1);
 
@@ -120,7 +120,7 @@ function AreaChart({ data, revenueColor = '#F59E0B', profitColor = '#8B5CF6' }: 
           const mx = ((e.clientX - rect.left) / rect.width) * W;
           const idx = Math.round((mx / W) * (data.length - 1));
           const clampedIdx = Math.max(0, Math.min(data.length - 1, idx));
-          setTooltip({ x: e.clientX - rect.left, y: e.clientY - rect.top, pt: data[clampedIdx] });
+          setTooltip({ x: e.clientX - rect.left, y: e.clientY - rect.top, pt: data[clampedIdx], index: clampedIdx });
         }}
         onMouseLeave={() => setTooltip(null)}
       >
@@ -175,20 +175,16 @@ function AreaChart({ data, revenueColor = '#F59E0B', profitColor = '#8B5CF6' }: 
         ))}
 
         {/* Hover dot */}
-        {tooltip && (() => {
-          const idx = Math.round((tooltip.x / (svgRef.current?.getBoundingClientRect().width || 1)) * (data.length - 1));
-          const ci = Math.max(0, Math.min(data.length - 1, idx));
-          return (
-            <>
-              <line x1={xPos(ci)} y1={pad.t} x2={xPos(ci)} y2={H - pad.b}
-                stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
-              <circle cx={xPos(ci)} cy={yPos(data[ci].revenue)} r="4"
-                fill={revenueColor} stroke="#000" strokeWidth="2" />
-              <circle cx={xPos(ci)} cy={yPos(data[ci].profit)} r="4"
-                fill={profitColor} stroke="#000" strokeWidth="2" />
-            </>
-          );
-        })()}
+        {tooltip && (
+          <>
+            <line x1={xPos(tooltip.index)} y1={pad.t} x2={xPos(tooltip.index)} y2={H - pad.b}
+              stroke="rgba(255,255,255,0.1)" strokeWidth="1" />
+            <circle cx={xPos(tooltip.index)} cy={yPos(data[tooltip.index].revenue)} r="4"
+              fill={revenueColor} stroke="#000" strokeWidth="2" />
+            <circle cx={xPos(tooltip.index)} cy={yPos(data[tooltip.index].profit)} r="4"
+              fill={profitColor} stroke="#000" strokeWidth="2" />
+          </>
+        )}
       </svg>
 
       {/* Tooltip */}
@@ -202,7 +198,7 @@ function AreaChart({ data, revenueColor = '#F59E0B', profitColor = '#8B5CF6' }: 
             style={{ transform: `translate(${Math.min(tooltip.x + 12, window.innerWidth - 180)}px, 4px)` }}
           >
             <div className="rounded-xl border border-white/10 bg-zinc-900/95 backdrop-blur px-3.5 py-2.5 text-xs shadow-xl">
-              <p className="text-zinc-400 mb-1.5 font-medium">{tooltip.pt.month} '{tooltip.pt.year}</p>
+              <p className="text-zinc-400 mb-1.5 font-medium">{tooltip.pt.month} &rsquo;{tooltip.pt.year}</p>
               <p className="text-amber-300">Rev: {fmt(tooltip.pt.revenue)}</p>
               <p className="text-violet-300">Profit: {fmt(tooltip.pt.profit)}</p>
             </div>
@@ -215,9 +211,9 @@ function AreaChart({ data, revenueColor = '#F59E0B', profitColor = '#8B5CF6' }: 
 
 // ── Glowing KPI card ─────────────────────────────────────────────────────────
 function GlowCard({
-  label, rawValue, display, sub, color, icon: Icon, delay = 0,
+  label, display, sub, color, icon: Icon, delay = 0,
 }: {
-  label: string; rawValue: number; display: string; sub?: string;
+  label: string; display: string; sub?: string;
   color: string; icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>; delay?: number;
 }) {
   return (
@@ -306,7 +302,7 @@ export default function AdminDashboard() {
     </div>
   );
 
-  const { overview, stripe, salesRepPerformance, techOpsTeam, submissionsChart, recentActivity, industryBreakdown } = data;
+  const { overview, stripe, stripeStatus, salesRepPerformance, techOpsTeam, submissionsChart, recentActivity, industryBreakdown } = data;
 
   const greeting = (() => {
     const h = now.getHours();
@@ -316,16 +312,18 @@ export default function AdminDashboard() {
   })();
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white">
+    <div className="min-h-screen bg-[#07111a] text-white">
       {/* ── Fixed ambient bg ───────────────────────────────────────────────── */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-64 left-1/2 -translate-x-1/2 w-[900px] h-[600px] rounded-full bg-amber-500/4 blur-[160px]" />
-        <div className="absolute top-1/2 -right-64 w-[500px] h-[500px] rounded-full bg-violet-500/3 blur-[120px]" />
-        <div className="absolute bottom-0 -left-64 w-[500px] h-[500px] rounded-full bg-sky-500/3 blur-[120px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(251,191,36,0.1),_transparent_32%),linear-gradient(135deg,_#07111a_0%,_#08131d_38%,_#0d1722_100%)]" />
+        <div className="absolute -top-44 left-[12%] h-[26rem] w-[26rem] rounded-full bg-amber-400/10 blur-[140px]" />
+        <div className="absolute right-[6%] top-28 h-[22rem] w-[22rem] rounded-full bg-cyan-400/10 blur-[130px]" />
+        <div className="absolute bottom-[-8rem] left-1/3 h-[24rem] w-[24rem] rounded-full bg-emerald-500/8 blur-[140px]" />
+        <div className="absolute inset-0 opacity-[0.18]" style={{ backgroundImage: 'linear-gradient(rgba(148,163,184,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,0.12) 1px, transparent 1px)', backgroundSize: '72px 72px', maskImage: 'radial-gradient(circle at center, black 18%, transparent 85%)' }} />
       </div>
 
       {/* ── Sticky header ──────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#050505]/80 backdrop-blur-2xl">
+      <header className="sticky top-0 z-50 border-b border-white/8 bg-[#07111a]/80 backdrop-blur-2xl">
         <div className="mx-auto max-w-7xl px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/25 bg-amber-400/8 shadow-[0_0_20px_rgba(251,191,36,0.15)]">
@@ -372,73 +370,140 @@ export default function AdminDashboard() {
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="relative overflow-hidden rounded-3xl border border-white/6 bg-white/[0.02] p-8 md:p-12"
+          className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-[linear-gradient(135deg,rgba(255,255,255,0.09),rgba(255,255,255,0.03))] p-8 shadow-[0_32px_90px_rgba(0,0,0,0.28)] md:p-12"
         >
-          {/* Animated orb behind the number */}
           <motion.div
-            className="pointer-events-none absolute right-0 top-0 w-[500px] h-[300px] rounded-full bg-amber-500/8 blur-[100px]"
+            className="pointer-events-none absolute right-[-8%] top-[-18%] h-[22rem] w-[22rem] rounded-full bg-amber-400/18 blur-[100px]"
             animate={{ x: ['0%', '20%', '0%'], y: ['-20%', '10%', '-20%'] }}
             transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
           />
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-8">
+          <motion.div
+            className="pointer-events-none absolute bottom-[-22%] left-[-4%] h-[18rem] w-[18rem] rounded-full bg-cyan-400/14 blur-[90px]"
+            animate={{ x: ['0%', '18%', '0%'], y: ['0%', '-16%', '0%'] }}
+            transition={{ duration: 16, repeat: Infinity, ease: 'easeInOut' }}
+          />
+          <div className="relative z-10 grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_360px]">
             <div>
-              <p className="text-xs text-zinc-500 mb-2 tracking-widest uppercase">
+              <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/8 px-3 py-1 text-[10px] uppercase tracking-[0.26em] text-zinc-300">
+                <Sparkles className="h-3 w-3 text-amber-300" />
+                CEO Command Layer
+              </div>
+              <p className="text-xs text-zinc-400 mb-2 tracking-widest uppercase">
                 {greeting} · {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+              </p>
+              <p className="max-w-2xl text-sm text-zinc-300/80 md:text-base">
+                Revenue, conversions, sales velocity, and operations health in one view.
+                Stripe now reports the real server status, and TechOps syncs from your directory, auth users, or allowlist.
               </p>
               <div className="flex items-baseline gap-3 flex-wrap">
                 <h1
-                  className="text-5xl md:text-7xl font-black tracking-tighter bg-gradient-to-r from-white via-amber-100 to-amber-400 bg-clip-text text-transparent"
+                  className="mt-5 text-5xl md:text-7xl font-black tracking-[-0.08em] bg-gradient-to-r from-white via-amber-100 to-cyan-200 bg-clip-text text-transparent"
                 >
                   {stripe ? fmt(revenueCount) : '—'}
                 </h1>
-                <span className="text-zinc-500 text-lg font-medium">revenue this month</span>
+                <span className="text-zinc-400 text-lg font-medium">revenue this month</span>
               </div>
-              <div className="mt-3 flex items-center gap-2">
-                <span className="text-zinc-500 text-sm">Your profit:</span>
-                <span className="text-2xl font-bold text-violet-300">
-                  {stripe ? fmt(profitCount) : '—'}
-                </span>
-                <span className="rounded-full border border-violet-400/20 bg-violet-400/10 px-2 py-0.5 text-[10px] text-violet-300 font-medium">70%</span>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 rounded-2xl border border-violet-400/20 bg-violet-400/10 px-4 py-2">
+                  <span className="text-zinc-300 text-sm">Your profit</span>
+                  <span className="text-2xl font-bold text-violet-200">
+                    {stripe ? fmt(profitCount) : '—'}
+                  </span>
+                  <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-2 py-0.5 text-[10px] text-violet-100 font-medium">70%</span>
+                </div>
+                <div className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${stripeStatus.ok ? 'border-emerald-400/20 bg-emerald-400/10 text-emerald-200' : 'border-amber-400/20 bg-amber-400/10 text-amber-200'}`}>
+                  {stripeStatus.ok ? <ShieldCheck className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                  {stripeStatus.ok ? 'Stripe connected' : 'Stripe needs attention'}
+                </div>
               </div>
-              {!stripe && (
-                <p className="mt-2 text-xs text-zinc-600">Connect Stripe to see live revenue</p>
-              )}
+              <p className={`mt-3 max-w-xl text-xs ${stripeStatus.ok ? 'text-emerald-200/80' : 'text-amber-100/75'}`}>
+                {stripeStatus.message}
+              </p>
             </div>
 
-            {/* Right: key numbers */}
-            <div className="flex gap-6 md:gap-10 shrink-0">
-              {[
-                { label: 'Total Revenue', value: stripe ? fmt(stripe.totalRevenue) : '—', color: 'text-amber-300' },
-                { label: 'Active Clients', value: overview.activeClients, color: 'text-emerald-300' },
-                { label: 'Conv. Rate', value: `${overview.conversionRate}%`, color: 'text-sky-300' },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="text-center">
-                  <p className={`text-2xl font-bold ${color}`}>{value}</p>
-                  <p className="text-[10px] text-zinc-600 mt-0.5 uppercase tracking-wider">{label}</p>
+            <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-1">
+              <div className="rounded-[1.5rem] border border-white/10 bg-[#07131d]/70 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Revenue Stack</p>
+                <div className="mt-4 space-y-3">
+                  {[
+                    { label: 'Total Revenue', value: stripe ? fmt(stripe.totalRevenue) : '—', tone: 'text-amber-200' },
+                    { label: 'Active Clients', value: String(overview.activeClients), tone: 'text-emerald-200' },
+                    { label: 'Conv. Rate', value: `${overview.conversionRate}%`, tone: 'text-cyan-200' },
+                  ].map(({ label, value, tone }) => (
+                    <div key={label} className="flex items-center justify-between">
+                      <span className="text-xs text-zinc-400">{label}</span>
+                      <span className={`text-base font-semibold ${tone}`}>{value}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
+
+              <div className="rounded-[1.5rem] border border-white/10 bg-gradient-to-br from-amber-400/12 to-transparent p-5">
+                <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Org Pulse</p>
+                <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <p className="text-2xl font-bold text-white">{overview.pendingSubmissions}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-zinc-500">Pending Review</p>
+                  </div>
+                  <div>
+                    <p className="text-2xl font-bold text-white">{overview.activeTechOps}</p>
+                    <p className="text-[10px] uppercase tracking-wider text-zinc-500">Active TechOps</p>
+                  </div>
+                </div>
+              </div>
+
+              {!stripeStatus.ok && (
+                <div className="rounded-[1.5rem] border border-amber-400/20 bg-amber-400/10 p-5">
+                  <p className="text-[10px] uppercase tracking-[0.24em] text-amber-100/70">Production Note</p>
+                  <p className="mt-3 text-sm text-amber-50">
+                    If `mgcodashboard.com` still shows Stripe missing, the deployed server environment still needs that key.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </motion.div>
 
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12, duration: 0.55 }}
+          className="grid gap-4 lg:grid-cols-3"
+        >
+          {[
+            { label: 'System posture', value: stripeStatus.ok ? 'Healthy' : 'Needs setup', note: stripeStatus.ok ? 'Stripe and core overview route are live.' : stripeStatus.message, icon: ShieldCheck, tone: stripeStatus.ok ? 'text-emerald-200' : 'text-amber-200' },
+            { label: 'Team coverage', value: `${overview.activeSalesReps + overview.activeTechOps}`, note: `${overview.activeSalesReps} sales + ${overview.activeTechOps} TechOps active today`, icon: Users, tone: 'text-cyan-200' },
+            { label: 'Submission flow', value: `${overview.convertedSubmissions}/${overview.totalSubmissions}`, note: 'Converted leads against all submitted intake forms', icon: Target, tone: 'text-amber-100' },
+          ].map(({ label, value, note, icon: Icon, tone }) => (
+            <div key={label} className="rounded-[1.5rem] border border-white/10 bg-white/[0.04] px-5 py-4 backdrop-blur-xl">
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">{label}</p>
+                <Icon className={`h-4 w-4 ${tone}`} />
+              </div>
+              <p className={`mt-3 text-2xl font-semibold ${tone}`}>{value}</p>
+              <p className="mt-1 text-sm text-zinc-400">{note}</p>
+            </div>
+          ))}
+        </motion.div>
+
         {/* ── KPI cards ──────────────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <GlowCard label="Revenue MTD" rawValue={stripe?.revenueMtd ?? 0}
+          <GlowCard label="Revenue MTD"
             display={stripe ? fmt(stripe.revenueMtd) : '—'}
             sub="From Stripe payments" color="#F59E0B" icon={TrendingUp} delay={0} />
-          <GlowCard label="My Profit MTD" rawValue={stripe?.profitMtd ?? 0}
+          <GlowCard label="My Profit MTD"
             display={stripe ? fmt(stripe.profitMtd) : '—'}
             sub="Your 70% cut" color="#8B5CF6" icon={Zap} delay={0.08} />
-          <GlowCard label="Active Clients" rawValue={overview.activeClients}
+          <GlowCard label="Active Clients"
             display={String(overview.activeClients)}
             sub={`${overview.totalClients} total`} color="#06B6D4" icon={Building2} delay={0.16} />
-          <GlowCard label="Sales Reps" rawValue={overview.activeSalesReps}
+          <GlowCard label="Sales Reps"
             display={String(overview.activeSalesReps)}
             sub={`${overview.totalSalesReps} total`} color="#10B981" icon={Users} delay={0.24} />
         </div>
 
         {/* ── Revenue chart + Funnel ──────────────────────────────────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)] gap-5">
 
           {/* Area chart */}
           <motion.div
@@ -467,9 +532,7 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-center h-40">
                 <div className="text-center">
                   <Activity className="h-8 w-8 text-zinc-700 mx-auto mb-2" />
-                  <p className="text-sm text-zinc-600">
-                    {!stripe ? 'STRIPE_SECRET_KEY not configured' : 'No revenue data yet'}
-                  </p>
+                  <p className="text-sm text-zinc-500">{stripeStatus.ok ? 'No revenue data yet' : stripeStatus.message}</p>
                 </div>
               </div>
             )}
@@ -629,122 +692,155 @@ export default function AdminDashboard() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.6 }}
-            className="rounded-2xl border border-white/6 bg-white/[0.02] overflow-hidden"
+            className="rounded-2xl border border-white/8 bg-white/[0.03] overflow-hidden"
           >
-            <div className="px-5 py-5 border-b border-white/5">
-              <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">TechOps Team</p>
-              <p className="text-lg font-semibold text-white">{overview.activeTechOps} active engineers</p>
+            <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
+              <div>
+                <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">TechOps Team</p>
+                <p className="text-lg font-semibold text-white">{overview.activeTechOps} active engineers</p>
+              </div>
+              <div className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-[10px] uppercase tracking-[0.22em] text-cyan-200">
+                Auto-synced roster
+              </div>
             </div>
             <div className="divide-y divide-white/4">
               {techOpsTeam.length === 0 ? (
-                <div className="py-10 text-center">
-                  <p className="text-sm text-zinc-600 mb-1">No members yet</p>
-                  <p className="text-[10px] text-zinc-700">Run <code className="text-zinc-500">techops_members.sql</code> in Supabase,<br />then add members from your dashboard</p>
+                <div className="py-12 text-center">
+                  <p className="text-sm text-zinc-500 mb-1">No TechOps members found</p>
+                  <p className="text-[11px] text-zinc-600">The dashboard now checks your TechOps directory, auth users, and `TECHOPS_EMAILS` allowlist.</p>
                 </div>
-              ) : techOpsTeam.map((m, i) => (
-                <motion.div
-                  key={m.id}
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.55 + i * 0.06 }}
-                  className="px-5 py-3.5 flex items-center gap-3 hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-sky-500/20 to-blue-600/20 border border-sky-500/20 flex items-center justify-center shrink-0">
-                    <span className="text-xs font-bold text-sky-300">
-                      {m.full_name.charAt(0).toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-white truncate">{m.full_name}</p>
-                    <p className="text-[10px] text-zinc-600 truncate">{m.role}</p>
-                  </div>
-                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium ${STATUS[m.status]}`}>
-                    {m.status}
-                  </span>
-                </motion.div>
-              ))}
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-white/4">
+                        {['Engineer', 'Role', 'Source', 'Status', 'Joined'].map((header) => (
+                          <th key={header} className="px-5 py-3 text-left text-[10px] text-zinc-600 uppercase tracking-widest font-medium whitespace-nowrap">{header}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {techOpsTeam.map((member, i) => (
+                        <motion.tr
+                          key={member.id}
+                          initial={{ opacity: 0, x: -10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.52 + i * 0.05 }}
+                          className="border-b border-white/4 hover:bg-white/[0.025] transition-colors"
+                        >
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-400/20 bg-gradient-to-br from-cyan-400/15 to-emerald-400/10">
+                                <span className="text-xs font-bold text-cyan-100">{(member.full_name || member.email).charAt(0).toUpperCase()}</span>
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-white">{member.full_name || 'Unnamed'}</p>
+                                <p className="truncate text-[10px] text-zinc-500">{member.email}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-4 text-zinc-300">{member.role}</td>
+                          <td className="px-5 py-4">
+                            <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-cyan-100">
+                              {techOpsSourceLabel(member.source)}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${STATUS[member.status] || STATUS.inactive}`}>
+                              {member.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4 text-zinc-400">{formatShortDate(member.joined_at)}</td>
+                        </motion.tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </motion.div>
 
-          {/* Industry breakdown */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5, duration: 0.6 }}
-            className="rounded-2xl border border-white/6 bg-white/[0.02] p-5"
-          >
-            <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">Clients by Industry</p>
-            <p className="text-lg font-semibold text-white mb-6">Vertical mix</p>
-            {industryBreakdown.length === 0 ? (
-              <p className="text-sm text-zinc-600 text-center py-8">No clients yet</p>
-            ) : (
-              <div className="space-y-4">
-                {industryBreakdown.map((ind, i) => {
-                  const pct = overview.totalClients > 0
-                    ? Math.round((ind.count / overview.totalClients) * 100) : 0;
-                  const colors = ['#F59E0B', '#06B6D4', '#8B5CF6', '#10B981', '#F97316', '#EC4899'];
-                  return (
-                    <div key={ind.name}>
-                      <div className="flex justify-between text-xs mb-1.5">
-                        <span className="text-zinc-300 capitalize font-medium">{ind.name}</span>
-                        <span className="text-zinc-600">{ind.count} · {pct}%</span>
+          <div className="grid gap-5">
+            {/* Industry breakdown */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.5, duration: 0.6 }}
+              className="rounded-2xl border border-white/8 bg-white/[0.03] p-5"
+            >
+              <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">Clients by Industry</p>
+              <p className="text-lg font-semibold text-white mb-6">Vertical mix</p>
+              {industryBreakdown.length === 0 ? (
+                <p className="text-sm text-zinc-600 text-center py-8">No clients yet</p>
+              ) : (
+                <div className="space-y-4">
+                  {industryBreakdown.map((ind, i) => {
+                    const pct = overview.totalClients > 0
+                      ? Math.round((ind.count / overview.totalClients) * 100) : 0;
+                    const colors = ['#F59E0B', '#06B6D4', '#8B5CF6', '#10B981', '#F97316', '#EC4899'];
+                    return (
+                      <div key={ind.name}>
+                        <div className="flex justify-between text-xs mb-1.5">
+                          <span className="text-zinc-300 capitalize font-medium">{ind.name}</span>
+                          <span className="text-zinc-600">{ind.count} · {pct}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-white/4 overflow-hidden">
+                          <motion.div
+                            className="h-full rounded-full"
+                            style={{ background: colors[i % colors.length] + 'cc' }}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${Math.max(pct, 2)}%` }}
+                            transition={{ delay: 0.6 + i * 0.07, duration: 0.7, ease: 'easeOut' }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-1.5 rounded-full bg-white/4 overflow-hidden">
-                        <motion.div
-                          className="h-full rounded-full"
-                          style={{ background: colors[i % colors.length] + 'aa' }}
-                          initial={{ width: 0 }}
-                          animate={{ width: `${Math.max(pct, 2)}%` }}
-                          transition={{ delay: 0.6 + i * 0.07, duration: 0.7, ease: 'easeOut' }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+              )}
+            </motion.div>
+
+            {/* Recent activity */}
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.55, duration: 0.6 }}
+              className="rounded-2xl border border-white/8 bg-white/[0.03] overflow-hidden"
+            >
+              <div className="px-5 py-5 border-b border-white/5">
+                <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">Activity</p>
+                <p className="text-lg font-semibold text-white">Latest submissions</p>
               </div>
-            )}
-          </motion.div>
-
-          {/* Recent activity */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.55, duration: 0.6 }}
-            className="rounded-2xl border border-white/6 bg-white/[0.02] overflow-hidden"
-          >
-            <div className="px-5 py-5 border-b border-white/5">
-              <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">Activity</p>
-              <p className="text-lg font-semibold text-white">Latest submissions</p>
-            </div>
-            <div className="divide-y divide-white/4 max-h-72 overflow-y-auto">
-              {recentActivity.length === 0 ? (
-                <p className="py-10 text-sm text-zinc-600 text-center">No activity yet</p>
-              ) : recentActivity.map((item, i) => (
-                <motion.div
-                  key={item.id}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.65 + i * 0.04 }}
-                  className="px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-white truncate">{item.businessName}</p>
-                      <p className="text-[10px] text-zinc-600 mt-0.5 truncate">
-                        {item.repName ? `via ${item.repName}` : 'Direct'} · {item.industry || 'Unknown'}
-                      </p>
+              <div className="divide-y divide-white/4 max-h-72 overflow-y-auto">
+                {recentActivity.length === 0 ? (
+                  <p className="py-10 text-sm text-zinc-600 text-center">No activity yet</p>
+                ) : recentActivity.map((item, i) => (
+                  <motion.div
+                    key={item.id}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.65 + i * 0.04 }}
+                    className="px-5 py-3.5 hover:bg-white/[0.02] transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{item.businessName}</p>
+                        <p className="text-[10px] text-zinc-600 mt-0.5 truncate">
+                          {item.repName ? `via ${item.repName}` : 'Direct'} · {item.industry || 'Unknown'}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className={`rounded-full border px-2 py-0.5 text-[9px] font-medium ${STATUS[item.status] || STATUS.pending}`}>
+                          {item.status}
+                        </span>
+                        <span className="text-[9px] text-zinc-700">{timeAgo(item.createdAt)}</span>
+                      </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className={`rounded-full border px-2 py-0.5 text-[9px] font-medium ${STATUS[item.status] || STATUS.pending}`}>
-                        {item.status}
-                      </span>
-                      <span className="text-[9px] text-zinc-700">{timeAgo(item.createdAt)}</span>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </motion.div>
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          </div>
         </div>
 
         {/* ── Bottom quick-stats ──────────────────────────────────────────── */}
