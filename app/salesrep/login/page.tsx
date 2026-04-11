@@ -3,24 +3,22 @@
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Link from 'next/link';
-import { ArrowLeft, TrendingUp, Lock, Mail, AlertCircle, Loader2, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, TrendingUp, Lock, AlertCircle, Loader2 } from 'lucide-react';
 
 const SALES_PASSCODE = 'mgco202';
 
 export default function SalesRepLogin() {
-  const [step, setStep] = useState<'passcode' | 'email'>('passcode');
+  const [step, setStep] = useState<'passcode' | 'auth'>('passcode');
   const [passcode, setPasscode] = useState('');
-  const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [sent, setSent] = useState(false);
 
   const supabase = createClient();
 
   const handlePasscode = (e: React.FormEvent) => {
     e.preventDefault();
     if (passcode === SALES_PASSCODE) {
-      setStep('email');
+      setStep('auth');
       setError('');
       sessionStorage.setItem('salesrep_verified', 'true');
     } else {
@@ -29,23 +27,19 @@ export default function SalesRepLogin() {
     }
   };
 
-  const handleMagicLink = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setLoading(true);
     setError('');
-
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email,
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?role=SALESREP`,
+          redirectTo: `${window.location.origin}/auth/callback?role=SALESREP`,
         },
       });
       if (error) throw error;
-      setSent(true);
     } catch (err: any) {
-      setError(err.message || 'Failed to send link. Try again.');
-    } finally {
+      setError(err.message || 'Google sign-in failed. Try again.');
       setLoading(false);
     }
   };
@@ -79,7 +73,7 @@ export default function SalesRepLogin() {
               </div>
               <h1 className="text-2xl font-bold text-white">Sales Team Portal</h1>
               <p className="mt-1.5 text-sm text-neutral-400">
-                {step === 'passcode' ? 'Enter your team passcode to continue' : 'Sign in with your work email'}
+                {step === 'passcode' ? 'Enter your team passcode to continue' : 'Sign in with your Google account'}
               </p>
             </div>
 
@@ -91,7 +85,7 @@ export default function SalesRepLogin() {
               </div>
             )}
 
-            {/* Step: Passcode */}
+            {/* Step 1: Passcode */}
             {step === 'passcode' && (
               <form onSubmit={handlePasscode} className="space-y-5">
                 <div>
@@ -120,65 +114,38 @@ export default function SalesRepLogin() {
               </form>
             )}
 
-            {/* Step: Email / Magic Link */}
-            {step === 'email' && !sent && (
-              <form onSubmit={handleMagicLink} className="space-y-5">
+            {/* Step 2: Google Sign In */}
+            {step === 'auth' && (
+              <div className="space-y-4">
                 <button
                   type="button"
                   onClick={() => { setStep('passcode'); setError(''); }}
-                  className="mb-1 inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-white transition-colors"
+                  className="inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-white transition-colors"
                 >
                   <ArrowLeft className="h-3 w-3" /> Back
                 </button>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-neutral-300">
-                    Work Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@mgco.com"
-                      autoFocus
-                      required
-                      className="w-full rounded-xl border border-white/10 bg-zinc-800/60 py-3 pl-10 pr-4 text-sm text-white placeholder:text-neutral-600 outline-none transition-all focus:border-violet-500/50 focus:ring-1 focus:ring-violet-500/30"
-                    />
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 text-sm font-semibold text-white transition-all hover:bg-violet-500 hover:shadow-[0_0_25px_rgba(139,92,246,0.35)] active:scale-[0.98] disabled:opacity-60"
-                >
-                  {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {loading ? 'Sending…' : 'Send Magic Link'}
-                </button>
-                <p className="text-center text-xs text-neutral-600">
-                  We'll email you a one-click sign-in link
-                </p>
-              </form>
-            )}
 
-            {/* Step: Sent confirmation */}
-            {sent && (
-              <div className="flex flex-col items-center gap-4 py-4 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full border border-violet-500/20 bg-violet-500/10">
-                  <CheckCircle2 className="h-7 w-7 text-violet-400" />
-                </div>
-                <div>
-                  <p className="font-semibold text-white">Check your inbox</p>
-                  <p className="mt-1 text-sm text-neutral-400">
-                    We sent a magic link to <span className="text-violet-300">{email}</span>
-                  </p>
-                </div>
                 <button
-                  onClick={() => setSent(false)}
-                  className="mt-2 text-xs text-neutral-600 underline-offset-2 hover:text-neutral-400 hover:underline"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading}
+                  className="flex w-full items-center justify-center gap-3 rounded-xl bg-white py-3 text-sm font-semibold text-black transition-all hover:bg-neutral-100 hover:shadow-lg active:scale-[0.98] disabled:opacity-60"
                 >
-                  Resend or use a different email
+                  {loading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <svg className="h-4 w-4" viewBox="0 0 24 24">
+                      <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                      <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                      <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
+                      <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                    </svg>
+                  )}
+                  {loading ? 'Redirecting…' : 'Continue with Google'}
                 </button>
+
+                <p className="text-center text-xs text-neutral-600">
+                  Use your MG&CO work Google account
+                </p>
               </div>
             )}
           </div>
