@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -20,6 +21,14 @@ type TechOpsMember = {
   id: string; full_name: string; email: string; role: string;
   status: string; joined_at: string; source: 'directory' | 'auth' | 'env';
 };
+type TechOpsPerformance = TechOpsMember & {
+  reportsUploaded: number;
+  managedClients: number;
+  agentsCreated: number;
+  activeAgents: number;
+  bookedCalls: number;
+  performanceScore: number;
+};
 type ActivityItem = {
   id: string; businessName: string; status: string;
   repName: string; industry: string; createdAt: string;
@@ -39,6 +48,7 @@ type Data = {
   };
   salesRepPerformance: SalesRep[];
   techOpsTeam: TechOpsMember[];
+  techOpsPerformance: TechOpsPerformance[];
   submissionsChart: { month: string; submitted: number; converted: number }[];
   recentActivity: ActivityItem[];
   industryBreakdown: { name: string; count: number }[];
@@ -302,7 +312,9 @@ export default function AdminDashboard() {
     </div>
   );
 
-  const { overview, stripe, stripeStatus, salesRepPerformance, techOpsTeam, submissionsChart, recentActivity, industryBreakdown } = data;
+  const { overview, stripe, stripeStatus, salesRepPerformance, techOpsPerformance, submissionsChart, recentActivity, industryBreakdown } = data;
+  const topSalesRep = [...salesRepPerformance].sort((a, b) => b.totalDeals - a.totalDeals)[0] || null;
+  const topTechOps = [...techOpsPerformance].sort((a, b) => b.performanceScore - a.performanceScore)[0] || null;
 
   const greeting = (() => {
     const h = now.getHours();
@@ -326,8 +338,15 @@ export default function AdminDashboard() {
       <header className="sticky top-0 z-50 border-b border-white/8 bg-[#07111a]/80 backdrop-blur-2xl">
         <div className="mx-auto max-w-7xl px-6 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400/25 bg-amber-400/8 shadow-[0_0_20px_rgba(251,191,36,0.15)]">
-              <Crown className="h-4 w-4 text-amber-300" />
+            <div className="relative flex h-9 w-16 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-black shadow-[0_0_20px_rgba(255,255,255,0.06)]">
+              <Image
+                src="/mgco-logo.jpeg"
+                alt="MG&CO logo"
+                fill
+                className="object-cover object-center"
+                sizes="64px"
+                priority
+              />
             </div>
             <div className="hidden sm:block">
               <p className="text-sm font-semibold text-white">MG&CO</p>
@@ -502,6 +521,74 @@ export default function AdminDashboard() {
             sub={`${overview.totalSalesReps} total`} color="#10B981" icon={Users} delay={0.24} />
         </div>
 
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="rounded-[1.6rem] border border-white/10 bg-white/[0.04] p-5 backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Sales Team Command</p>
+                <p className="mt-2 text-xl font-semibold text-white">{salesRepPerformance.length} reps with live performance tracking</p>
+              </div>
+              <TrendingUp className="h-5 w-5 text-amber-300" />
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-3 text-sm">
+              <div>
+                <p className="text-2xl font-bold text-white">{overview.activeSalesReps}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Active reps</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-amber-200">{fmt(salesRepPerformance.reduce((sum, rep) => sum + rep.totalDeals, 0))}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Tracked deals</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-cyan-200">{overview.convertedSubmissions}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Converted leads</p>
+              </div>
+            </div>
+            {topSalesRep ? (
+              <p className="mt-4 text-sm text-zinc-300">
+                Top seller right now: <span className="font-semibold text-white">{topSalesRep.full_name || topSalesRep.email}</span> with <span className="text-amber-200">{fmt(topSalesRep.totalDeals)}</span> in tracked deals.
+              </p>
+            ) : (
+              <p className="mt-4 text-sm text-zinc-500">Sales performance updates as reps submit leads and commissions are recorded.</p>
+            )}
+          </div>
+
+          <div className="rounded-[1.6rem] border border-white/10 bg-white/[0.04] p-5 backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">TechOps Team Command</p>
+                <p className="mt-2 text-xl font-semibold text-white">{techOpsPerformance.length} engineers with live ops coverage metrics</p>
+              </div>
+              <Zap className="h-5 w-5 text-cyan-300" />
+            </div>
+            <div className="mt-4 grid grid-cols-4 gap-3 text-sm">
+              <div>
+                <p className="text-2xl font-bold text-white">{overview.activeTechOps}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Active</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-cyan-200">{techOpsPerformance.reduce((sum, member) => sum + member.managedClients, 0)}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Client touches</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-emerald-200">{techOpsPerformance.reduce((sum, member) => sum + member.activeAgents, 0)}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Active agents</p>
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-amber-200">{techOpsPerformance.reduce((sum, member) => sum + member.bookedCalls, 0)}</p>
+                <p className="text-[10px] uppercase tracking-wider text-zinc-500">Booked calls</p>
+              </div>
+            </div>
+            {topTechOps ? (
+              <p className="mt-4 text-sm text-zinc-300">
+                Ops leader right now: <span className="font-semibold text-white">{topTechOps.full_name || topTechOps.email}</span> with a live performance score of <span className="text-cyan-200">{topTechOps.performanceScore}</span>.
+              </p>
+            ) : (
+              <p className="mt-4 text-sm text-zinc-500">TechOps performance updates from client reports, AI agents, and booked calls.</p>
+            )}
+          </div>
+        </div>
+
         {/* ── Revenue chart + Funnel ──────────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)] gap-5">
 
@@ -597,7 +684,7 @@ export default function AdminDashboard() {
           <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
             <div>
               <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">Sales Team</p>
-              <p className="text-lg font-semibold text-white">{overview.activeSalesReps} active reps</p>
+              <p className="text-lg font-semibold text-white">{overview.activeSalesReps} active reps with individual revenue and conversion tracking</p>
             </div>
             <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
               <TrendingUp className="h-3.5 w-3.5" />
@@ -685,7 +772,7 @@ export default function AdminDashboard() {
         </motion.div>
 
         {/* ── TechOps + Industry + Activity ──────────────────────────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)] gap-5">
 
           {/* TechOps */}
           <motion.div
@@ -697,14 +784,14 @@ export default function AdminDashboard() {
             <div className="px-6 py-5 border-b border-white/5 flex items-center justify-between">
               <div>
                 <p className="text-xs text-zinc-500 tracking-widest uppercase mb-0.5">TechOps Team</p>
-                <p className="text-lg font-semibold text-white">{overview.activeTechOps} active engineers</p>
+                <p className="text-lg font-semibold text-white">{overview.activeTechOps} active engineers with live ops performance</p>
               </div>
               <div className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-[10px] uppercase tracking-[0.22em] text-cyan-200">
                 Auto-synced roster
               </div>
             </div>
             <div className="divide-y divide-white/4">
-              {techOpsTeam.length === 0 ? (
+              {techOpsPerformance.length === 0 ? (
                 <div className="py-12 text-center">
                   <p className="text-sm text-zinc-500 mb-1">No TechOps members found</p>
                   <p className="text-[11px] text-zinc-600">The dashboard now checks your TechOps directory, auth users, and `TECHOPS_EMAILS` allowlist.</p>
@@ -714,13 +801,13 @@ export default function AdminDashboard() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-white/4">
-                        {['Engineer', 'Role', 'Source', 'Status', 'Joined'].map((header) => (
+                        {['Engineer', 'Role', 'Coverage', 'Reports', 'Agents', 'Booked Calls', 'Status', 'Score'].map((header) => (
                           <th key={header} className="px-5 py-3 text-left text-[10px] text-zinc-600 uppercase tracking-widest font-medium whitespace-nowrap">{header}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {techOpsTeam.map((member, i) => (
+                      {techOpsPerformance.map((member, i) => (
                         <motion.tr
                           key={member.id}
                           initial={{ opacity: 0, x: -10 }}
@@ -740,17 +827,27 @@ export default function AdminDashboard() {
                             </div>
                           </td>
                           <td className="px-5 py-4 text-zinc-300">{member.role}</td>
-                          <td className="px-5 py-4">
-                            <span className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-2.5 py-1 text-[10px] uppercase tracking-wider text-cyan-100">
-                              {techOpsSourceLabel(member.source)}
-                            </span>
+                          <td className="px-5 py-4 text-zinc-300">
+                            <div className="text-sm text-white">{member.managedClients} clients</div>
+                            <div className="text-[10px] text-zinc-500">{techOpsSourceLabel(member.source)} · joined {formatShortDate(member.joined_at)}</div>
                           </td>
+                          <td className="px-5 py-4">
+                            <span className="text-cyan-100">{member.reportsUploaded}</span>
+                          </td>
+                          <td className="px-5 py-4 text-zinc-300">
+                            <span className="text-emerald-200">{member.activeAgents}</span>
+                            <span className="text-zinc-500"> / {member.agentsCreated}</span>
+                          </td>
+                          <td className="px-5 py-4 text-amber-200">{member.bookedCalls}</td>
                           <td className="px-5 py-4">
                             <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${STATUS[member.status] || STATUS.inactive}`}>
                               {member.status}
                             </span>
                           </td>
-                          <td className="px-5 py-4 text-zinc-400">{formatShortDate(member.joined_at)}</td>
+                          <td className="px-5 py-4">
+                            <div className="text-sm font-semibold text-white">{member.performanceScore}</div>
+                            <div className="text-[10px] text-zinc-500">live score</div>
+                          </td>
                         </motion.tr>
                       ))}
                     </tbody>

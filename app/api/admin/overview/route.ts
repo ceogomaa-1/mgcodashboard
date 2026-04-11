@@ -42,6 +42,16 @@ type TechOpsMember = {
   status: string;
   joined_at: string;
   source: 'directory' | 'auth' | 'env';
+  auth_user_id?: string | null;
+};
+
+type TechOpsPerformance = TechOpsMember & {
+  reportsUploaded: number;
+  managedClients: number;
+  agentsCreated: number;
+  activeAgents: number;
+  bookedCalls: number;
+  performanceScore: number;
 };
 
 type StripeCharge = {
@@ -224,6 +234,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       status: member.status || 'active',
       joined_at: member.joined_at || member.created_at || new Date().toISOString(),
       source: 'directory',
+      auth_user_id: null,
     });
   }
 
@@ -242,13 +253,21 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
 
     if (!isTechOps) continue;
 
-    const existing = membersByEmail.get(email);
-    if (existing) continue;
-
     const fullName =
       user?.user_metadata?.full_name ||
       user?.user_metadata?.name ||
       fallbackNameFromEmail(email);
+
+    const existing = membersByEmail.get(email);
+    if (existing) {
+      membersByEmail.set(email, {
+        ...existing,
+        full_name: existing.full_name || String(fullName),
+        status: existing.status || (user?.banned_until ? 'inactive' : 'active'),
+        auth_user_id: user.id,
+      });
+      continue;
+    }
 
     membersByEmail.set(email, {
       id: user.id,
@@ -258,6 +277,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       status: user?.banned_until ? 'inactive' : 'active',
       joined_at: user?.created_at || new Date().toISOString(),
       source: 'auth',
+      auth_user_id: user.id,
     });
   }
 
@@ -271,6 +291,7 @@ async function getTechOpsMembers(): Promise<TechOpsMember[]> {
       status: 'active',
       joined_at: new Date().toISOString(),
       source: 'env',
+      auth_user_id: null,
     });
   }
 
@@ -287,13 +308,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [salesRes, submissionsRes, commissionsRes, clientsRes, techOpsMembers, stripeResult] =
+  const [salesRes, submissionsRes, commissionsRes, clientsRes, techOpsMembers, clientReportsRes, agentsRes, callsRes, stripeResult] =
     await Promise.all([
       supabaseAdmin.from('sales_reps').select('*').order('created_at', { ascending: false }),
       supabaseAdmin.from('onboarding_submissions').select('*').order('created_at', { ascending: false }),
       supabaseAdmin.from('sales_commissions').select('*').order('created_at', { ascending: false }),
       supabaseAdmin.from('clients').select('id,business_name,owner_email,industry,status,created_at'),
       getTechOpsMembers(),
+      supabaseAdmin.from('client_reports').select('client_id,uploaded_by_user_id,created_at'),
+      supabaseAdmin.from('agents').select('id,client_id,status,created_by_user_id,created_at'),
+      supabaseAdmin.from('calls').select('agent_id,client_id,outcome,created_at'),
       fetchStripeData(),
     ]);
 
@@ -301,6 +325,9 @@ export async function GET(req: NextRequest) {
   const submissions = submissionsRes.data || [];
   const commissions = commissionsRes.data || [];
   const clients = clientsRes.data || [];
+  const clientReports = clientReportsRes.data || [];
+  const agents = agentsRes.data || [];
+  const calls = callsRes.data || [];
 
   // Sales rep performance
   const salesRepPerformance = salesReps.map((rep) => {
@@ -371,6 +398,46 @@ export async function GET(req: NextRequest) {
     .slice(0, 6)
     .map(([name, count]) => ({ name, count }));
 
+  const techOpsPerformance: TechOpsPerformance[] = techOpsMembers.map((member) => {
+    const authId = member.auth_user_id;
+    const memberReports = authId
+      ? clientReports.filter((report) => report.uploaded_by_user_id === authId)
+      : [];
+    const memberAgents = authId
+      ? agents.filter((agent) => agent.created_by_user_id === authId)
+      : [];
+    const agentIds = new Set(memberAgents.map((agent) => agent.id));
+    const memberCalls = calls.filter((call) => agentIds.has(call.agent_id));
+    const managedClients = new Set<string>();
+
+    for (const report of memberReports) {
+      if (report.client_id) managedClients.add(report.client_id);
+    }
+    for (const agent of memberAgents) {
+      if (agent.client_id) managedClients.add(agent.client_id);
+    }
+
+    const reportsUploaded = memberReports.length;
+    const agentsCreated = memberAgents.length;
+    const activeAgents = memberAgents.filter((agent) => agent.status === 'published').length;
+    const bookedCalls = memberCalls.filter((call) => call.outcome === 'booked').length;
+    const performanceScore = reportsUploaded * 8 + managedClients.size * 14 + activeAgents * 18 + bookedCalls * 10;
+
+    return {
+      ...member,
+      reportsUploaded,
+      managedClients: managedClients.size,
+      agentsCreated,
+      activeAgents,
+      bookedCalls,
+      performanceScore,
+    };
+  }).sort((a, b) => {
+    if (b.performanceScore !== a.performanceScore) return b.performanceScore - a.performanceScore;
+    if (b.managedClients !== a.managedClients) return b.managedClients - a.managedClients;
+    return a.full_name.localeCompare(b.full_name);
+  });
+
   return NextResponse.json({
     overview: {
       totalClients: clients.length,
@@ -388,6 +455,7 @@ export async function GET(req: NextRequest) {
     stripeStatus: stripeResult.status,
     salesRepPerformance,
     techOpsTeam: techOpsMembers,
+    techOpsPerformance,
     submissionsChart,
     recentActivity: submissions.slice(0, 10).map((s) => ({
       id: s.id,
