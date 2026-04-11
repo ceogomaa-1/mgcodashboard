@@ -6,7 +6,9 @@
       "Bash(vercel --version)",
       "Bash(npx vercel:*)",
       "Bash(npx tsc:*)",
-      "Bash(npx next:*)"
+      "Bash(npx next:*)",
+      "WebFetch(domain:forms.clickup.com)",
+      "WebFetch(domain:mgco-sales-platform.base44.app)"
     ]
   }
 }
