@@ -7,13 +7,14 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   RefreshCw, LogOut, Crown, TrendingUp, Users,
   Building2, Target, Zap, Activity, ShieldCheck, AlertTriangle, Sparkles,
-  ChevronDown, Mail, Calendar, BarChart3, Award,
+  BarChart3,
 } from 'lucide-react';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type MonthPoint = { month: string; year: string; revenue: number; profit: number };
 type SalesRep = {
   id: string; full_name: string; email: string; status: string;
+  created_at: string;
   commission_rate: number; monthly_goal: number; submissionsCount: number;
   convertedCount: number; conversionRate: number; totalDeals: number;
   totalCommission: number; paidCommission: number;
@@ -74,6 +75,29 @@ function techOpsSourceLabel(source: TechOpsMember['source']) {
   if (source === 'directory') return 'Directory';
   if (source === 'auth') return 'Auth';
   return 'Allowlist';
+}
+function initials(name: string, fallback: string) {
+  const base = (name || fallback).trim();
+  const parts = base.split(/\s+/).filter(Boolean).slice(0, 2);
+  if (parts.length === 0) return '?';
+  return parts.map((part) => part.charAt(0).toUpperCase()).join('');
+}
+function formatJoinedDate(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Unknown';
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+function genSalesId(uuid: string | null): string {
+  if (!uuid) return 'SALES-0000';
+  const hex = uuid.replace(/-/g, '').slice(0, 8);
+  const num = parseInt(hex, 16) % 10000;
+  return `SALES-${String(num).padStart(4, '0')}`;
+}
+function genTechopsId(uuid: string | null): string {
+  if (!uuid) return 'TCHOPS-0000';
+  const hex = uuid.replace(/-/g, '').slice(0, 8);
+  const num = parseInt(hex, 16) % 10000;
+  return `TCHOPS-${String(num).padStart(4, '0')}`;
 }
 const STATUS: Record<string, string> = {
   pending: 'bg-amber-400/10 text-amber-300 border-amber-400/20',
@@ -255,6 +279,106 @@ function GlowCard({
   );
 }
 
+function CrmMetricCard({
+  label, value, note, tone = 'zinc',
+}: {
+  label: string; value: string; note: string; tone?: 'zinc' | 'amber' | 'cyan' | 'emerald' | 'violet';
+}) {
+  const toneClass = {
+    zinc: 'text-white',
+    amber: 'text-amber-200',
+    cyan: 'text-cyan-200',
+    emerald: 'text-emerald-200',
+    violet: 'text-violet-200',
+  }[tone];
+
+  return (
+    <div className="rounded-[1.35rem] border border-white/8 bg-white/[0.035] px-4 py-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+      <p className="text-[10px] uppercase tracking-[0.22em] text-zinc-500">{label}</p>
+      <p className={`mt-3 text-2xl font-semibold ${toneClass}`}>{value}</p>
+      <p className="mt-1 text-sm text-zinc-500">{note}</p>
+    </div>
+  );
+}
+
+function CrmSection({
+  icon: Icon, title, eyebrow, description, action,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  eyebrow: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-5 rounded-[1.8rem] border border-white/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03))] p-6 shadow-[0_18px_50px_rgba(0,0,0,0.24)] lg:flex-row lg:items-end lg:justify-between">
+      <div className="max-w-3xl">
+        <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-3 py-1 text-[10px] uppercase tracking-[0.24em] text-zinc-400">
+          <Icon className="h-3.5 w-3.5" />
+          {eyebrow}
+        </div>
+        <h2 className="mt-4 text-3xl font-semibold tracking-tight text-white md:text-4xl">{title}</h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-400">{description}</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+function CrmSpotlight({
+  title, subtitle, badge, tone, children,
+}: {
+  title: string;
+  subtitle: string;
+  badge: string;
+  tone: 'amber' | 'cyan';
+  children: React.ReactNode;
+}) {
+  const toneStyles = tone === 'amber'
+    ? 'from-amber-400/18 via-amber-300/6 to-transparent border-amber-300/15'
+    : 'from-cyan-400/16 via-emerald-300/6 to-transparent border-cyan-300/15';
+
+  const badgeStyles = tone === 'amber'
+    ? 'border-amber-300/20 bg-amber-300/10 text-amber-100'
+    : 'border-cyan-300/20 bg-cyan-300/10 text-cyan-100';
+
+  return (
+    <div className={`rounded-[1.7rem] border bg-gradient-to-br ${toneStyles} p-6`}>
+      <div className={`inline-flex rounded-full border px-3 py-1 text-[10px] uppercase tracking-[0.24em] ${badgeStyles}`}>
+        {badge}
+      </div>
+      <h3 className="mt-4 text-2xl font-semibold text-white">{title}</h3>
+      <p className="mt-2 text-sm text-zinc-400">{subtitle}</p>
+      <div className="mt-6">{children}</div>
+    </div>
+  );
+}
+
+function CrmTableShell({
+  title, description, children, count,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+  count: number;
+}) {
+  return (
+    <div className="overflow-hidden rounded-[1.7rem] border border-white/8 bg-[#09131c]/90 shadow-[0_22px_60px_rgba(0,0,0,0.24)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/6 px-5 py-4">
+        <div>
+          <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Workspace View</p>
+          <p className="mt-1 text-lg font-semibold text-white">{title}</p>
+          <p className="mt-1 text-sm text-zinc-500">{description}</p>
+        </div>
+        <div className="rounded-full border border-white/8 bg-white/[0.04] px-3 py-1 text-xs text-zinc-300">
+          {count} records
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 // ── Main ─────────────────────────────────────────────────────────────────────
 export default function AdminDashboard() {
   const router = useRouter();
@@ -263,8 +387,6 @@ export default function AdminDashboard() {
   const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(new Date());
   const [tab, setTab] = useState<'overview' | 'sales' | 'techops'>('overview');
-  const [expandedRepId, setExpandedRepId] = useState<string | null>(null);
-  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
   const [salesSearch, setSalesSearch] = useState('');
   const [techSearch, setTechSearch] = useState('');
 
@@ -321,6 +443,22 @@ export default function AdminDashboard() {
   const { overview, stripe, stripeStatus, salesRepPerformance, techOpsPerformance, submissionsChart, recentActivity, industryBreakdown } = data;
   const topSalesRep = [...salesRepPerformance].sort((a, b) => b.totalDeals - a.totalDeals)[0] || null;
   const topTechOps = [...techOpsPerformance].sort((a, b) => b.performanceScore - a.performanceScore)[0] || null;
+  const filteredSales = salesRepPerformance.filter((rep) =>
+    !salesSearch ||
+    (rep.full_name || '').toLowerCase().includes(salesSearch.toLowerCase()) ||
+    rep.email.toLowerCase().includes(salesSearch.toLowerCase())
+  );
+  const filteredTechOps = techOpsPerformance.filter((member) =>
+    !techSearch ||
+    (member.full_name || '').toLowerCase().includes(techSearch.toLowerCase()) ||
+    member.email.toLowerCase().includes(techSearch.toLowerCase())
+  );
+  const salesActive = filteredSales.filter((rep) => rep.status === 'active');
+  const salesInactive = filteredSales.filter((rep) => rep.status !== 'active');
+  const techActive = filteredTechOps.filter((member) => member.status === 'active');
+  const techInactive = filteredTechOps.filter((member) => member.status !== 'active');
+  const salesCommissionOutstanding = filteredSales.reduce((sum, rep) => sum + Math.max(0, rep.totalCommission - rep.paidCommission), 0);
+  const techManagedClients = filteredTechOps.reduce((sum, member) => sum + member.managedClients, 0);
 
   const greeting = (() => {
     const h = now.getHours();
@@ -1016,20 +1154,22 @@ export default function AdminDashboard() {
       {/* ── Sales CRM Tab ─────────────────────────────────────────────────── */}
       {tab === 'sales' && (
         <main className="mx-auto max-w-7xl px-6 py-10 space-y-8">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <p className="text-xs text-zinc-500 tracking-widest uppercase mb-1">Sales Team CRM</p>
-              <p className="text-2xl font-bold text-white">{salesRepPerformance.length} Reps</p>
-            </div>
-            <div className="relative">
-              <input
-                value={salesSearch}
-                onChange={e => setSalesSearch(e.target.value)}
-                placeholder="Search reps..."
-                className="rounded-xl border border-white/8 bg-white/[0.03] px-4 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-400/30 w-64 transition-colors"
-              />
-            </div>
-          </div>
+          <CrmSection
+            icon={TrendingUp}
+            eyebrow="Sales Team CRM"
+            title="Readable, organized, CEO-level sales command."
+            description="This view is structured like an operating database instead of a pile of cards: fast-scan metrics at the top, a top-performer spotlight, then clean rep records grouped by active and inactive status."
+            action={
+              <div className="rounded-[1.25rem] border border-white/8 bg-white/[0.04] p-2">
+                <input
+                  value={salesSearch}
+                  onChange={e => setSalesSearch(e.target.value)}
+                  placeholder="Search reps, emails, records..."
+                  className="w-full min-w-[280px] rounded-xl border border-white/8 bg-[#0a1520] px-4 py-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-400/30"
+                />
+              </div>
+            }
+          />
 
           {salesRepPerformance.length === 0 ? (
             <div className="rounded-2xl border border-white/6 bg-white/[0.02] py-24 text-center">
@@ -1038,132 +1178,159 @@ export default function AdminDashboard() {
               <p className="text-zinc-700 text-xs mt-1">Reps appear here once they&apos;re added to the platform</p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {salesRepPerformance
-                .filter(rep =>
-                  !salesSearch ||
-                  (rep.full_name || '').toLowerCase().includes(salesSearch.toLowerCase()) ||
-                  rep.email.toLowerCase().includes(salesSearch.toLowerCase())
-                )
-                .map((rep, i) => {
-                  const isExpanded = expandedRepId === rep.id;
-                  const goalPct = rep.monthly_goal > 0
-                    ? Math.min(Math.round((rep.totalDeals / rep.monthly_goal) * 100), 100) : 0;
-                  const owed = Math.max(0, rep.totalCommission - rep.paidCommission);
-                  const initial = (rep.full_name || rep.email).charAt(0).toUpperCase();
-                  return (
-                    <motion.div
-                      key={rep.id}
-                      initial={{ opacity: 0, y: 16 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.05, duration: 0.45, ease: [0.16,1,0.3,1] }}
-                      className="rounded-2xl border border-white/8 bg-white/[0.025] overflow-hidden hover:border-white/14 transition-all duration-300"
-                    >
-                      {/* Card header */}
-                      <button
-                        onClick={() => setExpandedRepId(isExpanded ? null : rep.id)}
-                        className="w-full px-5 py-4 flex items-center gap-4 hover:bg-white/[0.02] transition-colors text-left"
-                      >
-                        <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-amber-400/20 to-amber-400/5 border border-amber-400/20 flex items-center justify-center shrink-0">
-                          <span className="text-sm font-bold text-amber-200">{initial}</span>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-white text-sm truncate">{rep.full_name || 'Unnamed'}</p>
-                          <p className="text-[11px] text-zinc-500 truncate">{rep.email}</p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${STATUS[rep.status] || STATUS.inactive}`}>
-                            {rep.status}
-                          </span>
-                          <ChevronDown className={`h-4 w-4 text-zinc-600 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-                        </div>
-                      </button>
+            <>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <CrmMetricCard label="Visible Reps" value={String(filteredSales.length)} note={`${salesActive.length} active right now`} tone="amber" />
+                <CrmMetricCard label="Tracked Deals" value={fmt(filteredSales.reduce((sum, rep) => sum + rep.totalDeals, 0))} note="All recorded deal value across visible reps" tone="emerald" />
+                <CrmMetricCard label="Conversion Rate" value={`${filteredSales.length ? Math.round(filteredSales.reduce((sum, rep) => sum + rep.conversionRate, 0) / filteredSales.length) : 0}%`} note="Average conversion across matching reps" tone="cyan" />
+                <CrmMetricCard label="Commission Owed" value={fmt(salesCommissionOutstanding)} note="Outstanding commission still unpaid" tone="violet" />
+              </div>
 
-                      {/* Quick stats always visible */}
-                      <div className="px-5 pb-4 grid grid-cols-3 gap-3 text-center">
-                        <div className="rounded-xl border border-white/6 bg-white/[0.02] px-2 py-3">
-                          <p className="text-lg font-bold text-amber-300">{fmt(rep.totalDeals)}</p>
-                          <p className="text-[9px] text-zinc-600 uppercase tracking-wide mt-0.5">Total Deals</p>
-                        </div>
-                        <div className="rounded-xl border border-white/6 bg-white/[0.02] px-2 py-3">
-                          <p className={`text-lg font-bold ${rep.conversionRate >= 50 ? 'text-emerald-400' : rep.conversionRate >= 25 ? 'text-amber-400' : 'text-zinc-400'}`}>
-                            {rep.conversionRate}%
-                          </p>
-                          <p className="text-[9px] text-zinc-600 uppercase tracking-wide mt-0.5">Conv. Rate</p>
-                        </div>
-                        <div className="rounded-xl border border-white/6 bg-white/[0.02] px-2 py-3">
-                          <p className="text-lg font-bold text-cyan-300">{rep.submissionsCount}</p>
-                          <p className="text-[9px] text-zinc-600 uppercase tracking-wide mt-0.5">Leads</p>
-                        </div>
-                      </div>
-
-                      {/* Monthly goal bar */}
-                      <div className="px-5 pb-4">
-                        <div className="flex justify-between text-[10px] text-zinc-500 mb-1.5">
-                          <span>Monthly Goal Progress</span>
-                          <span className="text-zinc-400">{goalPct}% of {fmt(rep.monthly_goal)}</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
-                          <motion.div
-                            className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-300/50"
-                            initial={{ width: 0 }}
-                            animate={{ width: `${Math.max(goalPct, 1)}%` }}
-                            transition={{ delay: 0.3 + i * 0.05, duration: 0.8, ease: 'easeOut' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Expanded details */}
-                      <AnimatePresence>
-                        {isExpanded && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.3, ease: [0.16,1,0.3,1] }}
-                            className="overflow-hidden"
-                          >
-                            <div className="px-5 pb-5 border-t border-white/5 pt-4 space-y-4">
-                              {/* Commission breakdown */}
-                              <div>
-                                <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-2">Commission Breakdown</p>
-                                <div className="grid grid-cols-3 gap-2">
-                                  {[
-                                    { label: 'Earned', value: fmt(rep.totalCommission), tone: 'text-white' },
-                                    { label: 'Paid', value: fmt(rep.paidCommission), tone: 'text-emerald-300' },
-                                    { label: 'Owed', value: fmt(owed), tone: owed > 0 ? 'text-amber-300' : 'text-zinc-500' },
-                                  ].map(({ label, value, tone }) => (
-                                    <div key={label} className="rounded-lg border border-white/6 bg-white/[0.02] p-2.5 text-center">
-                                      <p className={`text-sm font-semibold ${tone}`}>{value}</p>
-                                      <p className="text-[9px] text-zinc-600 mt-0.5">{label}</p>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                              {/* Details */}
-                              <div className="space-y-2 text-xs">
-                                {[
-                                  { icon: Award, label: 'Commission Rate', value: `${(rep.commission_rate * 100).toFixed(0)}%` },
-                                  { icon: Target, label: 'Converted Leads', value: `${rep.convertedCount} / ${rep.submissionsCount}` },
-                                  { icon: Mail, label: 'Email', value: rep.email },
-                                ].map(({ icon: Icon, label, value }) => (
-                                  <div key={label} className="flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2 text-zinc-500">
-                                      <Icon className="h-3.5 w-3.5" />
-                                      <span>{label}</span>
-                                    </div>
-                                    <span className="text-zinc-300 font-medium truncate max-w-[160px] text-right">{value}</span>
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
+                <CrmTableShell title="Sales rep database" description="Each rep gets one concise row with the metrics that actually matter." count={filteredSales.length}>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[960px] text-sm">
+                      <thead className="bg-white/[0.03]">
+                        <tr className="border-b border-white/6">
+                          {['Name', 'Employee ID', 'Joined', 'Role', 'Status', 'Leads', 'Converted', 'Deals', 'Commission', 'Goal Progress'].map((heading) => (
+                            <th key={heading} className="px-5 py-3 text-left text-[10px] font-medium uppercase tracking-[0.24em] text-zinc-500">{heading}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredSales.map((rep, index) => {
+                          const owed = Math.max(0, rep.totalCommission - rep.paidCommission);
+                          const goalPct = rep.monthly_goal > 0 ? Math.min(Math.round((rep.totalDeals / rep.monthly_goal) * 100), 100) : 0;
+                          return (
+                            <motion.tr
+                              key={rep.id}
+                              initial={{ opacity: 0, y: 8 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: index * 0.03, duration: 0.35 }}
+                              className="border-b border-white/5 align-top transition-colors hover:bg-white/[0.03]"
+                            >
+                              <td className="px-5 py-4">
+                                <div className="flex items-center gap-3">
+                                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-300/15 bg-amber-300/10 text-xs font-semibold text-amber-100">
+                                    {initials(rep.full_name, rep.email)}
                                   </div>
-                                ))}
-                              </div>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </motion.div>
-                  );
-                })}
-            </div>
+                                  <div>
+                                    <p className="font-medium text-white">{rep.full_name || 'Unnamed rep'}</p>
+                                    <p className="text-xs text-zinc-500">{rep.email}</p>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-5 py-4 text-violet-200 font-mono">{genSalesId(rep.id)}</td>
+                              <td className="px-5 py-4 text-zinc-300">{formatJoinedDate(rep.created_at)}</td>
+                              <td className="px-5 py-4"><span className="rounded-full border border-violet-300/15 bg-violet-300/10 px-2.5 py-1 text-xs text-violet-100">Sales Rep</span></td>
+                              <td className="px-5 py-4"><span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS[rep.status] || STATUS.inactive}`}>{rep.status}</span></td>
+                              <td className="px-5 py-4 text-white">{rep.submissionsCount}</td>
+                              <td className="px-5 py-4"><div><p className="font-medium text-white">{rep.convertedCount}</p><p className="text-xs text-zinc-500">{rep.conversionRate}% conv.</p></div></td>
+                              <td className="px-5 py-4 text-emerald-200">{fmt(rep.totalDeals)}</td>
+                              <td className="px-5 py-4"><div><p className="font-medium text-white">{fmt(rep.totalCommission)}</p><p className={`text-xs ${owed > 0 ? 'text-amber-300' : 'text-zinc-500'}`}>Owed {fmt(owed)}</p></div></td>
+                              <td className="px-5 py-4">
+                                <div className="w-44">
+                                  <div className="mb-1 flex items-center justify-between text-xs">
+                                    <span className="text-zinc-500">{fmt(rep.monthly_goal)}</span>
+                                    <span className="text-zinc-300">{goalPct}%</span>
+                                  </div>
+                                  <div className="h-2 rounded-full bg-white/6">
+                                    <div className="h-full rounded-full bg-gradient-to-r from-amber-300 to-amber-500" style={{ width: `${Math.max(goalPct, 4)}%` }} />
+                                  </div>
+                                </div>
+                              </td>
+                            </motion.tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </CrmTableShell>
+
+                <div className="space-y-5">
+                  <CrmSpotlight
+                    title={topSalesRep ? (topSalesRep.full_name || topSalesRep.email) : 'No sales leader yet'}
+                    subtitle={topSalesRep ? `Leading the board with ${fmt(topSalesRep.totalDeals)} in tracked deals and ${topSalesRep.conversionRate}% conversion.` : 'Performance spotlight will appear once rep activity is recorded.'}
+                    badge="Top Sales Spotlight"
+                    tone="amber"
+                  >
+                    {topSalesRep ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <CrmMetricCard label="Leads" value={String(topSalesRep.submissionsCount)} note="Submitted opportunities" tone="amber" />
+                        <CrmMetricCard label="Converted" value={String(topSalesRep.convertedCount)} note={`${topSalesRep.conversionRate}% close rate`} tone="emerald" />
+                        <CrmMetricCard label="Commission" value={fmt(topSalesRep.totalCommission)} note={`${fmt(topSalesRep.paidCommission)} already paid`} tone="violet" />
+                        <CrmMetricCard label="Goal" value={fmt(topSalesRep.monthly_goal)} note={`${(topSalesRep.commission_rate * 100).toFixed(0)}% commission rate`} tone="cyan" />
+                      </div>
+                    ) : null}
+                  </CrmSpotlight>
+
+                  <div className="rounded-[1.7rem] border border-white/8 bg-white/[0.03] p-6">
+                    <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Record Groups</p>
+                    <div className="mt-4 space-y-3">
+                      {[
+                        { label: 'Active reps', value: salesActive.length, tone: 'text-emerald-200' },
+                        { label: 'Inactive reps', value: salesInactive.length, tone: 'text-zinc-300' },
+                        { label: 'Newest join date', value: filteredSales[0]?.created_at ? formatJoinedDate(filteredSales[0].created_at) : '—', tone: 'text-violet-200' },
+                        { label: 'Visible commission paid', value: fmt(filteredSales.reduce((sum, rep) => sum + rep.paidCommission, 0)), tone: 'text-cyan-200' },
+                      ].map(({ label, value, tone }) => (
+                        <div key={label} className="flex items-center justify-between rounded-2xl border border-white/6 bg-[#0a1520] px-4 py-3">
+                          <span className="text-sm text-zinc-400">{label}</span>
+                          <span className={`text-sm font-semibold ${tone}`}>{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {filteredSales.length > 0 && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                  <CrmTableShell title="Active sales team" description="Reps currently in rotation." count={salesActive.length}>
+                    <div className="divide-y divide-white/6">
+                      {salesActive.length === 0 && <p className="px-5 py-6 text-sm text-zinc-500">No active reps match this search.</p>}
+                      {salesActive.map((rep) => (
+                        <div key={rep.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{rep.full_name || rep.email}</p>
+                            <p className="truncate text-xs text-zinc-500">{rep.email}</p>
+                          </div>
+                          <div className="grid shrink-0 grid-cols-3 gap-6 text-right text-sm">
+                            <div><p className="text-zinc-500">Deals</p><p className="text-emerald-200">{fmt(rep.totalDeals)}</p></div>
+                            <div><p className="text-zinc-500">Conv.</p><p className="text-cyan-200">{rep.conversionRate}%</p></div>
+                            <div><p className="text-zinc-500">Owed</p><p className="text-amber-200">{fmt(Math.max(0, rep.totalCommission - rep.paidCommission))}</p></div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CrmTableShell>
+
+                  <CrmTableShell title="Inactive or archived reps" description="Still visible for oversight, but separated from the active operating roster." count={salesInactive.length}>
+                    <div className="divide-y divide-white/6">
+                      {salesInactive.length === 0 && <p className="px-5 py-6 text-sm text-zinc-500">No inactive reps in the current result set.</p>}
+                      {salesInactive.map((rep) => (
+                        <div key={rep.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{rep.full_name || rep.email}</p>
+                            <p className="truncate text-xs text-zinc-500">{rep.email}</p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS[rep.status] || STATUS.inactive}`}>{rep.status}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CrmTableShell>
+                </div>
+              )}
+
+              {!filteredSales.length && (
+                <div className="rounded-[1.7rem] border border-white/8 bg-white/[0.03] py-16 text-center">
+                  <Users className="mx-auto mb-3 h-10 w-10 text-zinc-700" />
+                  <p className="text-sm text-zinc-400">No matching reps found</p>
+                  <p className="mt-1 text-xs text-zinc-600">Try a different name or email in the CRM search.</p>
+                </div>
+              )}
+            </>
           )}
 
           <p className="pb-4 text-center text-[10px] text-zinc-800 tracking-widest uppercase">
@@ -1175,20 +1342,22 @@ export default function AdminDashboard() {
       {/* ── TechOps CRM Tab ───────────────────────────────────────────────── */}
       {tab === 'techops' && (
         <main className="mx-auto max-w-7xl px-6 py-10 space-y-8">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <p className="text-xs text-zinc-500 tracking-widest uppercase mb-1">TechOps Team CRM</p>
-              <p className="text-2xl font-bold text-white">{techOpsPerformance.length} Engineers</p>
-            </div>
-            <div className="relative">
-              <input
-                value={techSearch}
-                onChange={e => setTechSearch(e.target.value)}
-                placeholder="Search engineers..."
-                className="rounded-xl border border-white/8 bg-white/[0.03] px-4 py-2.5 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400/30 w-64 transition-colors"
-              />
-            </div>
-          </div>
+          <CrmSection
+            icon={Zap}
+            eyebrow="TechOps Team CRM"
+            title="Operational team directory that actually feels manageable."
+            description="Same philosophy as your Notion list: one clean place to see people, roles, onboarding dates, source, and output without digging through cards."
+            action={
+              <div className="rounded-[1.25rem] border border-white/8 bg-white/[0.04] p-2">
+                <input
+                  value={techSearch}
+                  onChange={e => setTechSearch(e.target.value)}
+                  placeholder="Search engineers, roles, emails..."
+                  className="w-full min-w-[280px] rounded-xl border border-white/8 bg-[#0a1520] px-4 py-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-400/30"
+                />
+              </div>
+            }
+          />
 
           {techOpsPerformance.length === 0 ? (
             <div className="rounded-2xl border border-white/6 bg-white/[0.02] py-24 text-center">
@@ -1197,127 +1366,155 @@ export default function AdminDashboard() {
               <p className="text-zinc-700 text-xs mt-1">Engineers appear here once they log in via the TechOps portal</p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {techOpsPerformance
-                .filter(m =>
-                  !techSearch ||
-                  (m.full_name || '').toLowerCase().includes(techSearch.toLowerCase()) ||
-                  m.email.toLowerCase().includes(techSearch.toLowerCase())
-                )
-                .map((member, i) => {
-                  const isExpanded = expandedMemberId === member.id;
-                  const initial = (member.full_name || member.email).charAt(0).toUpperCase();
-                  const maxScore = Math.max(...techOpsPerformance.map(m => m.performanceScore), 1);
-                  const scorePct = Math.round((member.performanceScore / maxScore) * 100);
-                  return (
-                    <motion.div
-                      key={member.id}
-                      initial={{ opacity: 0, y: 16 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.05, duration: 0.45, ease: [0.16,1,0.3,1] }}
-                      className="rounded-2xl border border-white/8 bg-white/[0.025] overflow-hidden hover:border-white/14 transition-all duration-300"
-                    >
-                      {/* Card header */}
-                      <button
-                        onClick={() => setExpandedMemberId(isExpanded ? null : member.id)}
-                        className="w-full px-5 py-4 flex items-center gap-4 hover:bg-white/[0.02] transition-colors text-left"
-                      >
-                        <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-cyan-400/20 to-emerald-400/10 border border-cyan-400/20 flex items-center justify-center shrink-0">
-                          <span className="text-sm font-bold text-cyan-200">{initial}</span>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-white text-sm truncate">{member.full_name || 'Unnamed'}</p>
-                          <p className="text-[11px] text-zinc-500 truncate">{member.role}</p>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-medium ${STATUS[member.status] || STATUS.inactive}`}>
-                            {member.status}
-                          </span>
-                          <ChevronDown className={`h-4 w-4 text-zinc-600 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-                        </div>
-                      </button>
+            <>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <CrmMetricCard label="Visible Engineers" value={String(filteredTechOps.length)} note={`${techActive.length} active right now`} tone="cyan" />
+                <CrmMetricCard label="Managed Clients" value={String(techManagedClients)} note="Client relationships touched by this result set" tone="emerald" />
+                <CrmMetricCard label="Live Agents" value={String(filteredTechOps.reduce((sum, member) => sum + member.activeAgents, 0))} note="Published agents under current engineers" tone="amber" />
+                <CrmMetricCard label="Booked Calls" value={String(filteredTechOps.reduce((sum, member) => sum + member.bookedCalls, 0))} note="Operational outcomes linked to their agent activity" tone="violet" />
+              </div>
 
-                      {/* Performance score bar */}
-                      <div className="px-5 pb-3">
-                        <div className="flex justify-between text-[10px] text-zinc-500 mb-1.5">
-                          <span>Performance Score</span>
-                          <span className="text-cyan-400 font-semibold">{member.performanceScore} pts</span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
-                          <motion.div
-                            className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400/60"
-                            initial={{ width: 0 }}
-                            animate={{ width: `${Math.max(scorePct, 1)}%` }}
-                            transition={{ delay: 0.3 + i * 0.05, duration: 0.8, ease: 'easeOut' }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Quick stats always visible */}
-                      <div className="px-5 pb-4 grid grid-cols-4 gap-2 text-center">
-                        {[
-                          { value: member.managedClients, label: 'Clients', tone: 'text-cyan-300' },
-                          { value: member.reportsUploaded, label: 'Reports', tone: 'text-emerald-300' },
-                          { value: member.activeAgents, label: 'Agents', tone: 'text-amber-300' },
-                          { value: member.bookedCalls, label: 'Calls', tone: 'text-violet-300' },
-                        ].map(({ value, label, tone }) => (
-                          <div key={label} className="rounded-xl border border-white/6 bg-white/[0.02] px-1 py-2.5">
-                            <p className={`text-base font-bold ${tone}`}>{value}</p>
-                            <p className="text-[9px] text-zinc-600 uppercase tracking-wide mt-0.5">{label}</p>
-                          </div>
-                        ))}
-                      </div>
-
-                      {/* Expanded details */}
-                      <AnimatePresence>
-                        {isExpanded && (
-                          <motion.div
-                            initial={{ height: 0, opacity: 0 }}
-                            animate={{ height: 'auto', opacity: 1 }}
-                            exit={{ height: 0, opacity: 0 }}
-                            transition={{ duration: 0.3, ease: [0.16,1,0.3,1] }}
-                            className="overflow-hidden"
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
+                <CrmTableShell title="TechOps member database" description="Clean people records with source, role, start date, and live delivery metrics." count={filteredTechOps.length}>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[1060px] text-sm">
+                      <thead className="bg-white/[0.03]">
+                        <tr className="border-b border-white/6">
+                          {['Name', 'Employee ID', 'Role', 'Joined', 'Source', 'Status', 'Clients', 'Reports', 'Agents', 'Booked Calls', 'Score'].map((heading) => (
+                            <th key={heading} className="px-5 py-3 text-left text-[10px] font-medium uppercase tracking-[0.24em] text-zinc-500">{heading}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredTechOps.map((member, index) => (
+                          <motion.tr
+                            key={member.id}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: index * 0.03, duration: 0.35 }}
+                            className="border-b border-white/5 align-top transition-colors hover:bg-white/[0.03]"
                           >
-                            <div className="px-5 pb-5 border-t border-white/5 pt-4 space-y-4">
-                              {/* Agent breakdown */}
-                              <div>
-                                <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-2">Agent Breakdown</p>
-                                <div className="grid grid-cols-2 gap-2">
-                                  {[
-                                    { label: 'Created', value: member.agentsCreated, tone: 'text-white' },
-                                    { label: 'Active / Live', value: member.activeAgents, tone: 'text-emerald-300' },
-                                  ].map(({ label, value, tone }) => (
-                                    <div key={label} className="rounded-lg border border-white/6 bg-white/[0.02] p-2.5 text-center">
-                                      <p className={`text-sm font-semibold ${tone}`}>{value}</p>
-                                      <p className="text-[9px] text-zinc-600 mt-0.5">{label}</p>
-                                    </div>
-                                  ))}
+                            <td className="px-5 py-4">
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-300/15 bg-cyan-300/10 text-xs font-semibold text-cyan-100">
+                                  {initials(member.full_name, member.email)}
+                                </div>
+                                <div>
+                                  <p className="font-medium text-white">{member.full_name || 'Unnamed engineer'}</p>
+                                  <p className="text-xs text-zinc-500">{member.email}</p>
                                 </div>
                               </div>
-                              {/* Details */}
-                              <div className="space-y-2 text-xs">
-                                {[
-                                  { icon: Mail, label: 'Email', value: member.email },
-                                  { icon: Calendar, label: 'Joined', value: formatShortDate(member.joined_at) },
-                                  { icon: ShieldCheck, label: 'Source', value: techOpsSourceLabel(member.source) },
-                                ].map(({ icon: Icon, label, value }) => (
-                                  <div key={label} className="flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2 text-zinc-500">
-                                      <Icon className="h-3.5 w-3.5" />
-                                      <span>{label}</span>
-                                    </div>
-                                    <span className="text-zinc-300 font-medium truncate max-w-[160px] text-right">{value}</span>
-                                  </div>
-                                ))}
+                            </td>
+                            <td className="px-5 py-4 text-emerald-200 font-mono">{genTechopsId(member.id)}</td>
+                            <td className="px-5 py-4 text-white">{member.role}</td>
+                            <td className="px-5 py-4 text-zinc-300">{formatJoinedDate(member.joined_at)}</td>
+                            <td className="px-5 py-4"><span className="rounded-full border border-white/8 bg-white/[0.04] px-2.5 py-1 text-xs text-zinc-300">{techOpsSourceLabel(member.source)}</span></td>
+                            <td className="px-5 py-4"><span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS[member.status] || STATUS.inactive}`}>{member.status}</span></td>
+                            <td className="px-5 py-4 text-cyan-200">{member.managedClients}</td>
+                            <td className="px-5 py-4 text-emerald-200">{member.reportsUploaded}</td>
+                            <td className="px-5 py-4"><div><p className="font-medium text-white">{member.agentsCreated}</p><p className="text-xs text-zinc-500">{member.activeAgents} active</p></div></td>
+                            <td className="px-5 py-4 text-amber-200">{member.bookedCalls}</td>
+                            <td className="px-5 py-4">
+                              <div className="flex items-center gap-3">
+                                <span className="min-w-10 text-white">{member.performanceScore}</span>
+                                <div className="h-2 w-28 rounded-full bg-white/6">
+                                  <div
+                                    className="h-full rounded-full bg-gradient-to-r from-cyan-300 to-emerald-400"
+                                    style={{ width: `${Math.max(Math.round((member.performanceScore / Math.max(...techOpsPerformance.map((item) => item.performanceScore), 1)) * 100), 4)}%` }}
+                                  />
+                                </div>
                               </div>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </motion.div>
-                  );
-                })}
-            </div>
+                            </td>
+                          </motion.tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </CrmTableShell>
+
+                <div className="space-y-5">
+                  <CrmSpotlight
+                    title={topTechOps ? (topTechOps.full_name || topTechOps.email) : 'No operations leader yet'}
+                    subtitle={topTechOps ? `Strongest current ops score with ${topTechOps.managedClients} managed clients, ${topTechOps.activeAgents} live agents, and ${topTechOps.bookedCalls} booked calls.` : 'Operational spotlight will appear once engineer performance data accumulates.'}
+                    badge="Top TechOps Spotlight"
+                    tone="cyan"
+                  >
+                    {topTechOps ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <CrmMetricCard label="Clients" value={String(topTechOps.managedClients)} note="Managed or touched accounts" tone="cyan" />
+                        <CrmMetricCard label="Reports" value={String(topTechOps.reportsUploaded)} note="Uploaded deliverables" tone="emerald" />
+                        <CrmMetricCard label="Agents" value={String(topTechOps.activeAgents)} note={`${topTechOps.agentsCreated} created total`} tone="amber" />
+                        <CrmMetricCard label="Source" value={techOpsSourceLabel(topTechOps.source)} note={formatJoinedDate(topTechOps.joined_at)} tone="violet" />
+                      </div>
+                    ) : null}
+                  </CrmSpotlight>
+
+                  <div className="rounded-[1.7rem] border border-white/8 bg-white/[0.03] p-6">
+                    <p className="text-[10px] uppercase tracking-[0.24em] text-zinc-500">Directory Groups</p>
+                    <div className="mt-4 space-y-3">
+                      {[
+                        { label: 'Active engineers', value: techActive.length, tone: 'text-emerald-200' },
+                        { label: 'Inactive engineers', value: techInactive.length, tone: 'text-zinc-300' },
+                        { label: 'Total performance points', value: filteredTechOps.reduce((sum, member) => sum + member.performanceScore, 0), tone: 'text-cyan-200' },
+                      ].map(({ label, value, tone }) => (
+                        <div key={label} className="flex items-center justify-between rounded-2xl border border-white/6 bg-[#0a1520] px-4 py-3">
+                          <span className="text-sm text-zinc-400">{label}</span>
+                          <span className={`text-sm font-semibold ${tone}`}>{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {filteredTechOps.length > 0 && (
+                <div className="grid gap-5 lg:grid-cols-2">
+                  <CrmTableShell title="Active TechOps roster" description="Current operating team." count={techActive.length}>
+                    <div className="divide-y divide-white/6">
+                      {techActive.length === 0 && <p className="px-5 py-6 text-sm text-zinc-500">No active engineers match this search.</p>}
+                      {techActive.map((member) => (
+                        <div key={member.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{member.full_name || member.email}</p>
+                            <p className="truncate text-xs text-zinc-500">{member.role} · {techOpsSourceLabel(member.source)}</p>
+                          </div>
+                          <div className="grid shrink-0 grid-cols-3 gap-6 text-right text-sm">
+                            <div><p className="text-zinc-500">Clients</p><p className="text-cyan-200">{member.managedClients}</p></div>
+                            <div><p className="text-zinc-500">Agents</p><p className="text-emerald-200">{member.activeAgents}</p></div>
+                            <div><p className="text-zinc-500">Score</p><p className="text-white">{member.performanceScore}</p></div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CrmTableShell>
+
+                  <CrmTableShell title="Inactive or access-only records" description="Separated from the active roster so the main directory stays clean." count={techInactive.length}>
+                    <div className="divide-y divide-white/6">
+                      {techInactive.length === 0 && <p className="px-5 py-6 text-sm text-zinc-500">No inactive TechOps records in the current result set.</p>}
+                      {techInactive.map((member) => (
+                        <div key={member.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-white">{member.full_name || member.email}</p>
+                            <p className="truncate text-xs text-zinc-500">{member.email}</p>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS[member.status] || STATUS.inactive}`}>{member.status}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CrmTableShell>
+                </div>
+              )}
+
+              {!filteredTechOps.length && (
+                <div className="rounded-[1.7rem] border border-white/8 bg-white/[0.03] py-16 text-center">
+                  <Zap className="mx-auto mb-3 h-10 w-10 text-zinc-700" />
+                  <p className="text-sm text-zinc-400">No matching engineers found</p>
+                  <p className="mt-1 text-xs text-zinc-600">Try a different name or email in the CRM search.</p>
+                </div>
+              )}
+            </>
           )}
 
           <p className="pb-4 text-center text-[10px] text-zinc-800 tracking-widest uppercase">
