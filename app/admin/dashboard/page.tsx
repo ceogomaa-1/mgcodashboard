@@ -1154,6 +1154,53 @@ export default function AdminDashboard() {
       {/* ── Sales CRM Tab ─────────────────────────────────────────────────── */}
       {tab === 'sales' && (
         <main className="mx-auto max-w-7xl px-6 py-10 space-y-8">
+          <div className="rounded-2xl border border-amber-300/30 bg-amber-400/12 px-5 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-200">Sales CRM Plain Debug</p>
+            <p className="mt-2 text-2xl font-semibold text-white">This is the simplified live fallback view.</p>
+            <p className="mt-2 text-sm text-amber-100/80">Visible reps: {filteredSales.length} · Active reps: {salesActive.length}</p>
+          </div>
+
+          <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-4">
+            <input
+              value={salesSearch}
+              onChange={e => setSalesSearch(e.target.value)}
+              placeholder="Search reps..."
+              className="w-full rounded-xl border border-white/8 bg-[#0a1520] px-4 py-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-white/8 bg-[#09131c]/90">
+            <table className="w-full min-w-[860px] text-sm">
+              <thead className="bg-white/[0.04]">
+                <tr className="border-b border-white/8">
+                  {['Name', 'Email', 'Employee ID', 'Joined', 'Status', 'Deals'].map((heading) => (
+                    <th key={heading} className="px-4 py-3 text-left text-[10px] uppercase tracking-[0.22em] text-zinc-500">{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSales.map((rep) => (
+                  <tr key={rep.id} className="border-b border-white/6">
+                    <td className="px-4 py-3 text-white">{rep.full_name || 'Unnamed rep'}</td>
+                    <td className="px-4 py-3 text-zinc-300">{rep.email}</td>
+                    <td className="px-4 py-3 font-mono text-violet-200">{genSalesId(rep.id)}</td>
+                    <td className="px-4 py-3 text-zinc-300">{formatJoinedDate(rep.created_at)}</td>
+                    <td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs ${STATUS[rep.status] || STATUS.inactive}`}>{rep.status}</span></td>
+                    <td className="px-4 py-3 text-emerald-200">{fmt(rep.totalDeals)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {false && (
+            <>
+          <div className="rounded-2xl border border-amber-300/30 bg-amber-400/12 px-5 py-4 shadow-[0_0_0_1px_rgba(251,191,36,0.08)]">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-amber-200">Sales CRM Live</p>
+            <p className="mt-2 text-lg font-semibold text-white">If you can read this, the live Sales CRM content is rendering correctly.</p>
+            <p className="mt-1 text-sm text-amber-100/80">{filteredSales.length} visible reps · {salesActive.length} active · {fmt(filteredSales.reduce((sum, rep) => sum + rep.totalDeals, 0))} tracked deals</p>
+          </div>
+
           <CrmSection
             icon={TrendingUp}
             eyebrow="Sales Team CRM"
@@ -1332,6 +1379,8 @@ export default function AdminDashboard() {
               )}
             </>
           )}
+            </>
+          )}
 
           <p className="pb-4 text-center text-[10px] text-zinc-800 tracking-widest uppercase">
             MG&CO Admin · Sales CRM · CEO Access Only
@@ -1342,6 +1391,53 @@ export default function AdminDashboard() {
       {/* ── TechOps CRM Tab ───────────────────────────────────────────────── */}
       {tab === 'techops' && (
         <main className="mx-auto max-w-7xl px-6 py-10 space-y-8">
+          <div className="rounded-2xl border border-cyan-300/30 bg-cyan-400/12 px-5 py-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-cyan-200">TechOps CRM Plain Debug</p>
+            <p className="mt-2 text-2xl font-semibold text-white">This is the simplified live fallback view.</p>
+            <p className="mt-2 text-sm text-cyan-100/80">Visible engineers: {filteredTechOps.length} · Active engineers: {techActive.length}</p>
+          </div>
+
+          <div className="rounded-2xl border border-white/8 bg-white/[0.03] p-4">
+            <input
+              value={techSearch}
+              onChange={e => setTechSearch(e.target.value)}
+              placeholder="Search engineers..."
+              className="w-full rounded-xl border border-white/8 bg-[#0a1520] px-4 py-3 text-sm text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-white/8 bg-[#09131c]/90">
+            <table className="w-full min-w-[960px] text-sm">
+              <thead className="bg-white/[0.04]">
+                <tr className="border-b border-white/8">
+                  {['Name', 'Email', 'Employee ID', 'Role', 'Joined', 'Status'].map((heading) => (
+                    <th key={heading} className="px-4 py-3 text-left text-[10px] uppercase tracking-[0.22em] text-zinc-500">{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTechOps.map((member) => (
+                  <tr key={member.id} className="border-b border-white/6">
+                    <td className="px-4 py-3 text-white">{member.full_name || 'Unnamed engineer'}</td>
+                    <td className="px-4 py-3 text-zinc-300">{member.email}</td>
+                    <td className="px-4 py-3 font-mono text-emerald-200">{genTechopsId(member.id)}</td>
+                    <td className="px-4 py-3 text-white">{member.role}</td>
+                    <td className="px-4 py-3 text-zinc-300">{formatJoinedDate(member.joined_at)}</td>
+                    <td className="px-4 py-3"><span className={`rounded-full border px-2.5 py-1 text-xs ${STATUS[member.status] || STATUS.inactive}`}>{member.status}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {false && (
+            <>
+          <div className="rounded-2xl border border-cyan-300/30 bg-cyan-400/12 px-5 py-4 shadow-[0_0_0_1px_rgba(34,211,238,0.08)]">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-cyan-200">TechOps CRM Live</p>
+            <p className="mt-2 text-lg font-semibold text-white">If you can read this, the live TechOps CRM content is rendering correctly.</p>
+            <p className="mt-1 text-sm text-cyan-100/80">{filteredTechOps.length} visible engineers · {techActive.length} active · {techManagedClients} managed client touches</p>
+          </div>
+
           <CrmSection
             icon={Zap}
             eyebrow="TechOps Team CRM"
@@ -1515,6 +1611,8 @@ export default function AdminDashboard() {
                 </div>
               )}
             </>
+          )}
+          </>
           )}
 
           <p className="pb-4 text-center text-[10px] text-zinc-800 tracking-widest uppercase">

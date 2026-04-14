@@ -103,6 +103,15 @@ export default function Home() {
           </p>
         </div>
       </section>
+
+      {/* Footer */}
+      <footer className="pb-8 text-center">
+        <p className="text-[11px] text-neutral-700 space-x-3">
+          <Link href="/terms" className="hover:text-neutral-500 transition-colors">Terms and Conditions</Link>
+          <span>&middot;</span>
+          <Link href="/privacy" className="hover:text-neutral-500 transition-colors">Privacy Policy</Link>
+        </p>
+      </footer>
     </main>
   );
 }
