@@ -29,15 +29,26 @@ export default function TechOpsLogin() {
 
   const supabase = createClient();
 
-  // Supabase returns OAuth errors as URL hash params — catch them on mount
+  // Catch OAuth errors from both hash (#error_description=) and query (?error=) params
   useEffect(() => {
+    const verified = sessionStorage.getItem('techops_verified') === 'true';
+
+    const qParams = new URLSearchParams(window.location.search);
+    const qError = qParams.get('error');
+    if (qError) {
+      if (verified) setStep('auth');
+      setError(decodeURIComponent(qError.replace(/\+/g, ' ')));
+      window.history.replaceState(null, '', window.location.pathname);
+      return;
+    }
+
     const hash = window.location.hash;
     if (!hash) return;
-    const params = new URLSearchParams(hash.replace('#', ''));
-    const errDescription = params.get('error_description');
-    if (errDescription) {
-      setStep('auth');
-      setError(decodeURIComponent(errDescription.replace(/\+/g, ' ')));
+    const hParams = new URLSearchParams(hash.replace('#', ''));
+    const hError = hParams.get('error_description');
+    if (hError) {
+      if (verified) setStep('auth');
+      setError(decodeURIComponent(hError.replace(/\+/g, ' ')));
       window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
