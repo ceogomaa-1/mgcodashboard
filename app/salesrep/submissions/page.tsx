@@ -20,6 +20,8 @@ import {
   MapPin,
   Loader2,
   X,
+  PenLine,
+  ExternalLink,
 } from 'lucide-react';
 
 type Submission = {
@@ -45,6 +47,8 @@ type Submission = {
   notes: string;
   status: string;
   techops_notes: string;
+  signature_data_url: string | null;
+  proposal_signed_at: string | null;
   created_at: string;
 };
 
@@ -272,6 +276,56 @@ export default function SubmissionsPage() {
                 {selected.contract_length && <Row label="Contract Length" value={selected.contract_length} />}
                 <Row label="Referral Source" value={selected.referral_source} />
                 {selected.notes && <Row label="Notes" value={selected.notes} />}
+              </Section>
+
+              {/* Proposal & Signature */}
+              <Section title="Proposal & Signature" icon={PenLine}>
+                <div className="space-y-4">
+                  {/* Proposal PDF link */}
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-neutral-500">MG&CO Proposal Document</span>
+                    <a
+                      href="/mgco-proposal.pdf"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-neutral-400 transition-colors hover:text-white"
+                    >
+                      View PDF <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+
+                  {selected.proposal_signed_at ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-3 py-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                      <div>
+                        <p className="text-xs font-semibold text-emerald-300">Proposal signed</p>
+                        <p className="text-[11px] text-emerald-600">
+                          {new Date(selected.proposal_signed_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-xl border border-amber-500/20 bg-amber-500/8 px-3 py-2">
+                      <Clock className="h-4 w-4 shrink-0 text-amber-400" />
+                      <p className="text-xs text-amber-300">Signature not yet collected</p>
+                    </div>
+                  )}
+
+                  {selected.signature_data_url && (
+                    <div>
+                      <p className="mb-2 text-xs text-neutral-500">Client Signature</p>
+                      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#1c2230] p-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={selected.signature_data_url}
+                          alt="Client signature"
+                          className="max-h-24 w-auto"
+                          style={{ filter: 'invert(0)', mixBlendMode: 'normal' }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </Section>
             </div>
           </div>
