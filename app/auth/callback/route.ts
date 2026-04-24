@@ -196,7 +196,7 @@ export async function GET(req: Request) {
 
       // 3. Send welcome/sign-in notification email via Resend (non-blocking)
       resend.emails.send({
-        from: 'MG&CO Technologies <noreply@mgcotechnologies.com>',
+        from: 'MG&CO Technologies <noreply@mgcodashboard.com>',
         to: userEmail,
         subject: `Welcome to TechOps, ${String(userName).split(' ')[0]} — Sign-in Confirmed`,
         html: buildTechOpsWelcomeEmail(String(userName), userEmail),
