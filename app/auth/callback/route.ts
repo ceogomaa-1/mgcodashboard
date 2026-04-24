@@ -42,6 +42,17 @@ export async function GET(req: Request) {
 
     // ── Tag TechOps users so the Admin CRM picks them up automatically ──
     if (role === 'TECHOPS') {
+      // Enforce domain: only @mgcotechnologies.com accounts are allowed
+      if (!userEmail.toLowerCase().endsWith('@mgcotechnologies.com')) {
+        await supabase.auth.signOut()
+        return NextResponse.redirect(
+          new URL(
+            `/techops/login?error=${encodeURIComponent('Access restricted to mgcotechnologies.com accounts')}`,
+            url.origin
+          )
+        )
+      }
+
       // 1. Stamp app_metadata so getTechOpsMembers() finds them via auth scan
       await supabaseAdmin.auth.admin.updateUserById(userId, {
         app_metadata: { role: 'techops' },

@@ -77,6 +77,7 @@ export async function requireAuthenticatedUser(): Promise<AuthenticatedUserOk | 
   };
 }
 
+// TechOps auth uses Microsoft OAuth (Azure AD) via Supabase — see app/techops/login/page.tsx
 export async function requireTechOps(): Promise<TechOpsOk | AccessError> {
   const authRes = await requireAuthenticatedUser();
   if (!authRes.ok) return authRes;

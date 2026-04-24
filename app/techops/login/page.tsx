@@ -5,16 +5,28 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Shield, Chrome, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Shield, AlertCircle, ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
+
 const TECHOPS_PASSCODE = 'mgco101';
+
+function MicrosoftIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 21 21" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
 
 export default function TechOpsLogin() {
   const [step, setStep] = useState<'passcode' | 'auth'>('passcode');
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  
+
   const supabase = createClient();
 
   const handlePasscodeSubmit = (e: React.FormEvent) => {
@@ -29,34 +41,23 @@ export default function TechOpsLogin() {
     }
   };
 
-  const [email, setEmail] = useState('');
-
-const handleEmailSignIn = async () => {
-  setLoading(true);
-  setError('');
-
-  if (!email) {
-    setError('Please enter your email');
-    setLoading(false);
-    return;
-  }
-
-  try {
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?role=TECHOPS`,
-      },
-    });
-
-    if (error) throw error;
-    
-    alert('Check your email! We sent you a magic link to sign in.');
-  } catch (err: any) {
-    setError(err.message || 'Sign in failed');
-    setLoading(false);
-  }
-};
+  const handleMicrosoftSignIn = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'azure',
+        options: {
+          scopes: 'email openid profile',
+          redirectTo: `${window.location.origin}/auth/callback?role=TECHOPS`,
+        },
+      });
+      if (error) throw error;
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Sign in failed');
+      setLoading(false);
+    }
+  };
 
   if (step === 'passcode') {
     return (
@@ -115,7 +116,7 @@ const handleEmailSignIn = async () => {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4">
       <Card className="w-full max-w-md border-slate-700 bg-slate-800/50 backdrop-blur">
         <CardHeader className="text-center">
-          <button 
+          <button
             onClick={() => setStep('passcode')}
             className="inline-flex items-center justify-center mb-4 text-slate-400 hover:text-white transition-colors"
           >
@@ -129,46 +130,31 @@ const handleEmailSignIn = async () => {
             TechOps Sign In
           </CardTitle>
           <p className="text-slate-400 mt-2">
-            Sign in with your Google account
+            Sign in with your @mgcotechnologies.com Microsoft account
           </p>
         </CardHeader>
 
         <CardContent>
-  {error && (
-    <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded text-red-500 flex items-center gap-2">
-      <AlertCircle className="w-4 h-4" />
-      <span className="text-sm">{error}</span>
-    </div>
-  )}
+          {error && (
+            <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 rounded text-red-500 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4" />
+              <span className="text-sm">{error}</span>
+            </div>
+          )}
 
-  <div className="space-y-4">
-    <div>
-      <label className="text-white text-sm font-medium block mb-2">
-        Email Address
-      </label>
-      <Input
-        type="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="your-email@mgco.com"
-        className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
-        required
-      />
-    </div>
+          <Button
+            onClick={handleMicrosoftSignIn}
+            disabled={loading}
+            className="w-full bg-[#2563EB] hover:bg-[#1d4ed8] text-white flex items-center justify-center gap-3"
+          >
+            <MicrosoftIcon />
+            {loading ? 'Redirecting to Microsoft...' : 'Sign in with Microsoft'}
+          </Button>
 
-    <Button
-      onClick={handleEmailSignIn}
-      disabled={loading}
-      className="w-full bg-blue-600 hover:bg-blue-700"
-    >
-      {loading ? 'Sending magic link...' : 'Send Magic Link'}
-    </Button>
-  </div>
-
-  <p className="text-xs text-slate-500 text-center mt-4">
-    We'll send you a magic link to sign in
-  </p>
-</CardContent>
+          <p className="text-xs text-slate-500 text-center mt-4">
+            Only @mgcotechnologies.com accounts are permitted
+          </p>
+        </CardContent>
       </Card>
     </div>
   );
