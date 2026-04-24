@@ -84,6 +84,8 @@ export async function POST(req: Request) {
         contract_length: body.contract_length || null,
         referral_source: body.referral_source || null,
         notes: body.notes?.trim() || null,
+        signature_data_url: body.signature_data_url || null,
+        proposal_signed_at: body.proposal_signed_at || null,
         status: 'pending',
       })
       .select()
