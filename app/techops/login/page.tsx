@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +28,19 @@ export default function TechOpsLogin() {
   const [loading, setLoading] = useState(false);
 
   const supabase = createClient();
+
+  // Supabase returns OAuth errors as URL hash params — catch them on mount
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash) return;
+    const params = new URLSearchParams(hash.replace('#', ''));
+    const errDescription = params.get('error_description');
+    if (errDescription) {
+      setStep('auth');
+      setError(decodeURIComponent(errDescription.replace(/\+/g, ' ')));
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
 
   const handlePasscodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
