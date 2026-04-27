@@ -34,7 +34,7 @@ export default function SalesRepLogin() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${window.location.origin}/auth/callback?role=SALESREP`,
+          redirectTo: 'https://mgcodashboard.com/api/auth/callback/google',
         },
       });
       if (error) throw error;

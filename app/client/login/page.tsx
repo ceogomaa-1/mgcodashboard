@@ -23,7 +23,7 @@ export default function ClientLoginPage() {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: `${origin}/client/auth/callback`,
+          redirectTo: 'https://mgcodashboard.com/api/auth/callback/google',
         },
       })
 
