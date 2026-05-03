@@ -12,7 +12,7 @@ import {
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search } from "lucide-react";
+import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search, HardHat } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -352,6 +352,7 @@ export default function ClientDashboardPage() {
   const clientId = client?.id || "";
   const isRealEstateClient = (client?.industry || "").trim().toLowerCase() === "real estate";
   const isRestaurantClient = (client?.industry || "").trim().toLowerCase() === "restaurant";
+  const isContractorClient = (client?.industry || "").trim().toLowerCase() === "trades_contractors";
 
   async function refreshCalendar(cid: string) {
     if (!cid) return;
@@ -531,6 +532,7 @@ export default function ClientDashboardPage() {
       <ClientReveal delay={0.1} className="mt-6 flex flex-wrap gap-3">
         <Button className={clientButtonClass("primary")} onClick={loadMeAndClient}><RefreshCw className="h-4 w-4" />Refresh</Button>
         {isRealEstateClient ? <Button className={clientButtonClass()} onClick={() => router.push("/client/listings")}><FolderOpen className="h-4 w-4" />Listings</Button> : null}
+        {isContractorClient ? <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor")}><HardHat className="h-4 w-4" />Contractor Portal</Button> : null}
         {isRestaurantClient && integration?.restaurant_menu_url ? (
           <Button
             className={clientButtonClass()}

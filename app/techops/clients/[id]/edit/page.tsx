@@ -32,6 +32,11 @@ const industries = [
   'Other',
 ];
 
+const industryOptions = [
+  ...industries.map((i) => ({ value: i, label: i })),
+  { value: 'trades_contractors', label: 'Trades/Contractors' },
+];
+
 const statuses = ['ACTIVE', 'ONBOARDING', 'PAUSED', 'CANCELED'];
 
 export default function EditClient() {
@@ -237,13 +242,13 @@ export default function EditClient() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-slate-700 border-slate-600">
-                    {industries.map((industry) => (
+                    {industryOptions.map((opt) => (
                       <SelectItem
-                        key={industry}
-                        value={industry}
+                        key={opt.value}
+                        value={opt.value}
                         className="text-white hover:bg-slate-600"
                       >
-                        {industry}
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>

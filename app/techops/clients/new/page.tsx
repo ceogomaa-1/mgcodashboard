@@ -31,6 +31,11 @@ const industries = [
   'Other',
 ];
 
+const industryOptions = [
+  ...industries.map((i) => ({ value: i, label: i })),
+  { value: 'trades_contractors', label: 'Trades/Contractors' },
+];
+
 export default function AddClient() {
   const router = useRouter();
   const supabase = createClient();
@@ -191,13 +196,13 @@ export default function AddClient() {
                     <SelectValue placeholder="Select industry" />
                   </SelectTrigger>
                   <SelectContent className="bg-slate-700 border-slate-600">
-                    {industries.map((industry) => (
+                    {industryOptions.map((opt) => (
                       <SelectItem
-                        key={industry}
-                        value={industry}
+                        key={opt.value}
+                        value={opt.value}
                         className="text-white hover:bg-slate-600"
                       >
-                        {industry}
+                        {opt.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
