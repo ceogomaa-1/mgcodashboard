@@ -293,9 +293,9 @@ export default function ContractorDashboard() {
                   <ClientPanel className="p-4 text-center text-sm text-slate-500/60">No jobs here</ClientPanel>
                 )}
                 {jobsByStatus[col.key].map((job) => (
-                  <ClientPanel
+                  <div
                     key={job.id}
-                    className="cursor-pointer p-4 transition hover:ring-1 hover:ring-white/20"
+                    className="client-panel cursor-pointer p-4 transition hover:ring-1 hover:ring-white/20"
                     onClick={() => setSelectedJob(job)}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -335,7 +335,7 @@ export default function ContractorDashboard() {
                         )}
                       </div>
                     </div>
-                  </ClientPanel>
+                  </div>
                 ))}
               </div>
             </div>
