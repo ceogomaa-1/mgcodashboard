@@ -20,8 +20,12 @@ export async function POST(req: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-    const magicLink = data.properties?.action_link;
-    if (!magicLink) return NextResponse.json({ error: 'Failed to generate link' }, { status: 500 });
+    const tokenHash = data.properties?.hashed_token;
+    if (!tokenHash) return NextResponse.json({ error: 'Failed to generate link' }, { status: 500 });
+
+    // Build our own callback URL using the token_hash — bypasses Supabase's redirect
+    // which can trigger Google OAuth for accounts that exist via Google auth.
+    const magicLink = `https://mgcodashboard.com/client/auth/callback?token_hash=${tokenHash}&type=email`;
 
     const resend = new Resend(process.env.RESEND_API_KEY);
 
