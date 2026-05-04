@@ -4,32 +4,24 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: Request) {
   const url = new URL(request.url);
 
-  const code = url.searchParams.get("code");
-  const error = url.searchParams.get("error");
-  const errorDesc = url.searchParams.get("error_description");
+  const token_hash = url.searchParams.get("token_hash");
+  const type = url.searchParams.get("type") as "magiclink" | "email" | null;
 
-  // If Google/Supabase returned an error
-  if (error) {
+  if (!token_hash || !type) {
     return NextResponse.redirect(
-      new URL(`/client/login?error=${encodeURIComponent(errorDesc || error)}`, url.origin)
+      new URL("/client/login?error=invalid_link", url.origin)
     );
   }
 
-  // If no auth code in callback URL
-  if (!code) {
-    return NextResponse.redirect(new URL("/client/login?error=Missing+code", url.origin));
-  }
-
-  // Exchange code -> session (sets auth cookies)
   const supabase = await createClient();
-  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+  const { error } = await supabase.auth.verifyOtp({ token_hash, type });
 
-  if (exchangeError) {
+  if (error) {
+    await supabase.auth.signOut();
     return NextResponse.redirect(
-      new URL(`/client/login?error=${encodeURIComponent(exchangeError.message)}`, url.origin)
+      new URL("/client/login?error=invalid_link", url.origin)
     );
   }
 
-  // Success → send client to dashboard
   return NextResponse.redirect(new URL("/client/dashboard", url.origin));
 }

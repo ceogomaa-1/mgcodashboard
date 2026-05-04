@@ -102,7 +102,8 @@ export default function AddClient() {
       const { error: authError } = await supabase.auth.signInWithOtp({
         email: formData.owner_email,
         options: {
-          emailRedirectTo: `${window.location.origin}/auth/callback?role=CLIENT&client_id=${client.id}`,
+          shouldCreateUser: false,
+          emailRedirectTo: `${window.location.origin}/client/auth/callback`,
         },
       });
 
