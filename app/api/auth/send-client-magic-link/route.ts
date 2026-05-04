@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const resend = new Resend(process.env.RESEND_API_KEY);
 
     const { error: emailError } = await resend.emails.send({
-      from: 'MG&CO Technologies <onboarding@mgco.tech>',
+      from: 'MG&CO Technologies <onboarding@mgcodashboard.com>',
       to: [email],
       subject: `Your access link — ${business_name || 'MG&CO Client Portal'}`,
       html: `<!DOCTYPE html>
