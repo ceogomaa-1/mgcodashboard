@@ -98,15 +98,19 @@ export default function AddClient() {
             : {}),
         });
 
-      // Send magic link to client
-      const { error: authError } = await supabase.auth.signInWithOtp({
-        email: formData.owner_email,
-        options: {
-          emailRedirectTo: `${window.location.origin}/client/auth/callback`,
-        },
+      // Send magic link to client via admin — bypasses signup restrictions + rate limits
+      const magicRes = await fetch('/api/auth/send-client-magic-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: formData.owner_email,
+          business_name: formData.business_name,
+        }),
       });
-
-      if (authError) throw authError;
+      if (!magicRes.ok) {
+        const j = await magicRes.json();
+        throw new Error(j.error || 'Failed to send magic link');
+      }
 
       // Send welcome email via Resend
       await fetch('/api/auth/send-welcome', {
