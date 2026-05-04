@@ -144,16 +144,26 @@ export async function GET(req: Request) {
     if (code) {
       const { error } = await supabase.auth.exchangeCodeForSession(code)
       if (error) {
+        await supabase.auth.signOut()
+        const isOtpError =
+          error.message.toLowerCase().includes('expired') ||
+          error.message.toLowerCase().includes('invalid') ||
+          error.message.toLowerCase().includes('otp')
         const dest =
           role === 'TECHOPS'
             ? `/techops/login?error=${encodeURIComponent(error.message)}`
-            : `/client/login?error=${encodeURIComponent(error.message)}`
+            : `/client/login?error=${encodeURIComponent(
+                isOtpError
+                  ? 'Your sign-in link has expired or is invalid. Please request a new one.'
+                  : error.message
+              )}`
         return NextResponse.redirect(new URL(dest, url.origin))
       }
     }
 
     const { data } = await supabase.auth.getSession()
     if (!data?.session) {
+      await supabase.auth.signOut()
       const dest = role === 'TECHOPS' ? '/techops/login' : '/client/login'
       return NextResponse.redirect(new URL(dest, url.origin))
     }
