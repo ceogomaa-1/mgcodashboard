@@ -26,6 +26,8 @@ import {
   BarChart3,
   PenLine,
   ExternalLink,
+  MessageSquare,
+  Paperclip,
 } from "lucide-react";
 
 type IntegrationRow = {
@@ -84,6 +86,27 @@ type OnboardingSubmission = {
   created_at: string;
 };
 
+type FeedbackAttachment = { name: string; url: string | null; mime: string | null };
+type ClientFeedback = {
+  id: string;
+  client_id: string;
+  business_name: string | null;
+  industry: string | null;
+  owner_email: string | null;
+  message: string;
+  attachments: FeedbackAttachment[];
+  status: "pending" | "reviewing" | "resolved";
+  techops_notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+const FEEDBACK_STATUS: Record<string, { label: string; color: string }> = {
+  pending:   { label: 'Pending',   color: 'text-amber-300 bg-amber-500/10 border-amber-500/20' },
+  reviewing: { label: 'Reviewing', color: 'text-sky-300 bg-sky-500/10 border-sky-500/20' },
+  resolved:  { label: 'Resolved',  color: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' },
+};
+
 function pillClass(kind: "base" | "green" | "blue") {
   if (kind === "green") return "border-emerald-400/25 bg-emerald-500/10 text-emerald-100";
   if (kind === "blue") return "border-sky-400/25 bg-sky-500/10 text-sky-100";
@@ -137,6 +160,14 @@ export default function TechOpsDashboardPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState("");
 
+  // Client Feedback box state
+  const [feedback, setFeedback] = useState<ClientFeedback[]>([]);
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
+  const [feedbackError, setFeedbackError] = useState("");
+  const [feedbackFilter, setFeedbackFilter] = useState("all");
+  const [updatingFeedbackId, setUpdatingFeedbackId] = useState<string | null>(null);
+  const [feedbackNotes, setFeedbackNotes] = useState<Record<string, string>>({});
+
   const stats = useMemo(() => {
     const total = clients.length;
     const cal = clients.filter((c) => !!c.integrations?.google_calendar_connected).length;
@@ -145,6 +176,7 @@ export default function TechOpsDashboardPage() {
   }, [clients]);
 
   const pendingSubsCount = submissions.filter(s => s.status === 'pending' || s.status === 'reviewing').length;
+  const unresolvedFeedbackCount = feedback.filter(f => f.status !== 'resolved').length;
 
   async function loadProfile() {
     const res = await fetch("/api/techops/me");
@@ -188,6 +220,42 @@ export default function TechOpsDashboardPage() {
     }
   }
 
+  async function loadFeedback() {
+    setFeedbackLoading(true);
+    setFeedbackError("");
+    try {
+      const res = await fetch("/api/techops/feedback", { cache: "no-store" });
+      if (!res.ok) { setFeedbackError("Failed to load feedback"); setFeedbackLoading(false); return; }
+      const json = await res.json();
+      const list: ClientFeedback[] = Array.isArray(json?.feedback) ? json.feedback : [];
+      setFeedback(list);
+      setFeedbackNotes((prev) => {
+        const next = { ...prev };
+        for (const f of list) if (typeof next[f.id] === "undefined") next[f.id] = f.techops_notes || "";
+        return next;
+      });
+    } catch {
+      setFeedbackError("Failed to load feedback");
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }
+
+  async function updateFeedback(id: string, patch: { status?: string; techops_notes?: string }) {
+    setUpdatingFeedbackId(id);
+    try {
+      const res = await fetch("/api/techops/feedback", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      if (!res.ok) { alert("Update failed"); return; }
+      await loadFeedback();
+    } finally {
+      setUpdatingFeedbackId(null);
+    }
+  }
+
   async function updateStatus(id: string, status: string, techops_notes?: string) {
     setUpdatingId(id);
     try {
@@ -226,10 +294,15 @@ export default function TechOpsDashboardPage() {
     load();
     loadSubmissions();
     loadProfile();
+    loadFeedback();
   }, []);
 
   const filteredSubs = submissions.filter(s =>
     statusFilter === "all" || s.status === statusFilter
+  );
+
+  const filteredFeedback = feedback.filter(f =>
+    feedbackFilter === "all" || f.status === feedbackFilter
   );
 
   const fmt = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -421,6 +494,156 @@ export default function TechOpsDashboardPage() {
                         </button>
                       </div>
                     )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ── CLIENT FEEDBACK BOX ── */}
+        <div className="mt-8 rounded-2xl border border-cyan-500/20 bg-cyan-500/5">
+          <div className="flex items-center justify-between border-b border-cyan-500/15 px-6 py-4 flex-wrap gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10">
+                <MessageSquare className="h-4 w-4 text-cyan-400" />
+              </div>
+              <div>
+                <div className="font-semibold text-white flex items-center gap-2">
+                  Client Feedback Box
+                  {unresolvedFeedbackCount > 0 && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-cyan-600 px-1.5 text-[10px] font-bold text-white">
+                      {unresolvedFeedbackCount}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs text-neutral-500">
+                  Feedback and requests submitted by clients from their dashboards
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={feedbackFilter}
+                onChange={e => setFeedbackFilter(e.target.value)}
+                className="rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-cyan-500/40 [&>option]:bg-zinc-800"
+              >
+                <option value="all">All Statuses</option>
+                {Object.entries(FEEDBACK_STATUS).map(([k, v]) => (
+                  <option key={k} value={k}>{v.label}</option>
+                ))}
+              </select>
+              <Button variant="secondary" onClick={loadFeedback} className="text-xs">Refresh</Button>
+            </div>
+          </div>
+
+          {feedbackLoading ? (
+            <div className="px-6 py-8 text-sm text-neutral-600">Loading feedback…</div>
+          ) : feedbackError ? (
+            <div className="px-6 py-4 text-sm text-red-300">{feedbackError}</div>
+          ) : filteredFeedback.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <MessageSquare className="mx-auto mb-2 h-8 w-8 text-neutral-700" />
+              <p className="text-sm text-neutral-600">
+                {feedback.length === 0 ? "No client feedback yet." : "No results match the current filter."}
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-white/5">
+              {filteredFeedback.map((f) => {
+                const cfg = FEEDBACK_STATUS[f.status] || FEEDBACK_STATUS.pending;
+                return (
+                  <div key={f.id} className="px-6 py-4">
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="font-semibold text-white">{f.business_name || "(No business name)"}</span>
+                          <span className="text-xs text-neutral-600">{f.industry || "—"}</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-3 text-xs text-neutral-500 flex-wrap">
+                          <span className="flex items-center gap-1"><Mail className="h-3 w-3" />{f.owner_email || "—"}</span>
+                          <span className="font-mono text-cyan-400/80">{genTechopsId(f.client_id)}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.color}`}>
+                          {cfg.label}
+                        </span>
+                        <span className="text-xs text-neutral-600">{fmt(f.created_at)}</span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 whitespace-pre-wrap rounded-xl border border-white/5 bg-zinc-800/30 px-4 py-3 text-sm text-neutral-200">
+                      {f.message}
+                    </div>
+
+                    {f.attachments.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {f.attachments.map((att, i) => (
+                          att.url ? (
+                            <a
+                              key={`${f.id}-${i}`}
+                              href={att.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-1.5 rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-200 transition-colors hover:bg-cyan-500/20"
+                            >
+                              <Paperclip className="h-3 w-3" />{att.name}<ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <span key={`${f.id}-${i}`} className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-neutral-500">
+                              <Paperclip className="h-3 w-3" />{att.name} (unavailable)
+                            </span>
+                          )
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Notes + status actions */}
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <input
+                        value={feedbackNotes[f.id] ?? ""}
+                        onChange={(e) => setFeedbackNotes((prev) => ({ ...prev, [f.id]: e.target.value }))}
+                        placeholder="Internal notes…"
+                        className="flex-1 rounded-lg border border-white/10 bg-zinc-800/60 px-3 py-1.5 text-xs text-white placeholder:text-neutral-600 outline-none focus:border-cyan-500/40"
+                      />
+                      <button
+                        onClick={() => updateFeedback(f.id, { techops_notes: feedbackNotes[f.id] ?? "" })}
+                        disabled={updatingFeedbackId === f.id}
+                        className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:bg-white/10 disabled:opacity-50"
+                      >
+                        Save Note
+                      </button>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2 flex-wrap">
+                      {f.status === 'pending' && (
+                        <button
+                          onClick={() => updateFeedback(f.id, { status: 'reviewing' })}
+                          disabled={updatingFeedbackId === f.id}
+                          className="rounded-lg border border-sky-500/20 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition-colors hover:bg-sky-500/20 disabled:opacity-50"
+                        >
+                          Mark Reviewing
+                        </button>
+                      )}
+                      {(f.status === 'pending' || f.status === 'reviewing') && (
+                        <button
+                          onClick={() => updateFeedback(f.id, { status: 'resolved' })}
+                          disabled={updatingFeedbackId === f.id}
+                          className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20 disabled:opacity-50"
+                        >
+                          <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Mark Resolved</span>
+                        </button>
+                      )}
+                      {f.status === 'resolved' && (
+                        <button
+                          onClick={() => updateFeedback(f.id, { status: 'reviewing' })}
+                          disabled={updatingFeedbackId === f.id}
+                          className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:bg-white/10 disabled:opacity-50"
+                        >
+                          Reopen
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}

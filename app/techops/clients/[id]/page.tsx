@@ -27,6 +27,10 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  Mic,
+  Copy,
+  RefreshCw,
+  Activity,
 } from 'lucide-react';
 
 type WeeklyReport = {
@@ -65,7 +69,13 @@ type IntegrationView = {
   automation_tools_password?: string | null;
   google_credentials_email?: string | null;
   google_credentials_password?: string | null;
+  site_visit_token?: string | null;
+  elevenlabs_agent_id?: string | null;
+  elevenlabs_agent_name?: string | null;
+  elevenlabs_connected?: boolean | null;
 };
+
+type ElevenLabsAgent = { agent_id: string; name: string; last_call_time_unix_secs?: number | null };
 
 type ClientView = {
   id: string;
@@ -157,6 +167,21 @@ export default function TechOpsClientDetails() {
   const [reportFiles, setReportFiles] = useState<File[]>([]);
   const [reportsMsg, setReportsMsg] = useState<string | null>(null);
   const [uploadingReports, setUploadingReports] = useState(false);
+
+  // Smart Menu tracking beacon
+  const [siteToken, setSiteToken] = useState<string | null>(null);
+  const [siteTokenMsg, setSiteTokenMsg] = useState<string | null>(null);
+  const [regenningToken, setRegenningToken] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // ElevenLabs voice agent assignment
+  const [showElevenAssign, setShowElevenAssign] = useState(false);
+  const [elevenAgents, setElevenAgents] = useState<ElevenLabsAgent[]>([]);
+  const [elevenLoading, setElevenLoading] = useState(false);
+  const [elevenError, setElevenError] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+  const [savingEleven, setSavingEleven] = useState(false);
+  const [elevenMsg, setElevenMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchClient = async () => {
@@ -345,6 +370,128 @@ export default function TechOpsClientDetails() {
       setReportsMsg(e instanceof Error ? e.message : 'Upload failed.');
     }
     setUploadingReports(false);
+  };
+
+  const refreshClient = async () => {
+    const { data, error } = await supabase.from('clients').select('*, integrations(*)').eq('id', clientId).single();
+    if (!error && data) setClient(normalizeClient(data));
+  };
+
+  // ── Smart Menu tracking beacon ──
+  const loadSiteToken = async () => {
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/site-token`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok) { setSiteTokenMsg(json?.error || 'Failed to load token.'); return; }
+      setSiteToken(json?.token || null);
+    } catch (e: unknown) {
+      setSiteTokenMsg(e instanceof Error ? e.message : 'Failed to load token.');
+    }
+  };
+
+  useEffect(() => {
+    if (!clientId) return;
+    loadSiteToken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId]);
+
+  const regenerateSiteToken = async () => {
+    if (!confirm('Regenerate the beacon token? This invalidates the old snippet — any site still using it will stop reporting visits until updated.')) return;
+    setRegenningToken(true);
+    setSiteTokenMsg(null);
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/site-token`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) { setSiteTokenMsg(json?.error || 'Failed to regenerate.'); return; }
+      setSiteToken(json?.token || null);
+      setSiteTokenMsg('New token generated — re-install the snippet on the Smart Menu site.');
+    } catch (e: unknown) {
+      setSiteTokenMsg(e instanceof Error ? e.message : 'Failed to regenerate.');
+    } finally {
+      setRegenningToken(false);
+    }
+  };
+
+  const beaconSnippet = siteToken
+    ? `<script src="https://www.mgcodashboard.com/smart-menu-beacon.js" data-token="${siteToken}"></script>`
+    : '';
+
+  const copyBeacon = async () => {
+    if (!beaconSnippet) return;
+    try {
+      await navigator.clipboard.writeText(beaconSnippet);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setSiteTokenMsg('Copy failed — select and copy manually.');
+    }
+  };
+
+  // ── ElevenLabs assignment ──
+  const loadElevenAgents = async () => {
+    setElevenLoading(true);
+    setElevenError(null);
+    try {
+      const res = await fetch('/api/techops/elevenlabs/agents', { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok) { setElevenError(json?.error || 'Failed to load agents.'); setElevenAgents([]); return; }
+      setElevenAgents(Array.isArray(json?.agents) ? json.agents : []);
+    } catch (e: unknown) {
+      setElevenError(e instanceof Error ? e.message : 'Failed to load agents.');
+    } finally {
+      setElevenLoading(false);
+    }
+  };
+
+  const openElevenAssign = () => {
+    setShowElevenAssign(true);
+    setElevenMsg(null);
+    setSelectedAgentId(integration?.elevenlabs_agent_id || '');
+    if (elevenAgents.length === 0) loadElevenAgents();
+  };
+
+  const saveElevenAgent = async () => {
+    if (!selectedAgentId) { setElevenMsg('Pick an agent first.'); return; }
+    const agent = elevenAgents.find((a) => a.agent_id === selectedAgentId);
+    setSavingEleven(true);
+    setElevenMsg(null);
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/elevenlabs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_id: selectedAgentId, agent_name: agent?.name || null }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) { setElevenMsg(json?.error || 'Failed to save.'); return; }
+      setElevenMsg('Agent assigned ✅');
+      await refreshClient();
+      setShowElevenAssign(false);
+    } catch (e: unknown) {
+      setElevenMsg(e instanceof Error ? e.message : 'Failed to save.');
+    } finally {
+      setSavingEleven(false);
+    }
+  };
+
+  const unassignElevenAgent = async () => {
+    if (!confirm('Unassign this voice agent from the client?')) return;
+    setSavingEleven(true);
+    setElevenMsg(null);
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/elevenlabs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agent_id: null }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) { setElevenMsg(json?.error || 'Failed to unassign.'); return; }
+      setSelectedAgentId('');
+      await refreshClient();
+    } catch (e: unknown) {
+      setElevenMsg(e instanceof Error ? e.message : 'Failed to unassign.');
+    } finally {
+      setSavingEleven(false);
+    }
   };
 
   const statusBadge = (status: string) => {
@@ -553,8 +700,156 @@ export default function TechOpsClientDetails() {
                 </Link>
               </CardContent>
             </Card>
+
+            {/* ── Voice AI Agent (ElevenLabs) ── */}
+            <Card className="border-white/5 bg-white/[0.02]">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-white text-lg flex items-center gap-2">
+                  <Mic className="w-5 h-5 text-emerald-400" />
+                  Voice AI Agent (ElevenLabs)
+                </CardTitle>
+
+                {client.integrations?.elevenlabs_connected ? (
+                  <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20">
+                    <CheckCircle className="w-3 h-3 mr-1" />
+                    Connected
+                  </Badge>
+                ) : (
+                  <Badge className="bg-red-500/10 text-red-400 border-red-500/20">
+                    <XCircle className="w-3 h-3 mr-1" />
+                    Not Connected
+                  </Badge>
+                )}
+              </CardHeader>
+
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-sm text-gray-400">
+                    {client.integrations?.elevenlabs_connected ? (
+                      <>
+                        <div>
+                          Agent:{' '}
+                          <span className="text-gray-200">{client.integrations?.elevenlabs_agent_name || '—'}</span>
+                        </div>
+                        <div>
+                          ID:{' '}
+                          <span className="text-gray-200 font-mono">{client.integrations?.elevenlabs_agent_id || '—'}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div>Assign an ElevenLabs agent so the client can see their voice analytics.</div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {client.integrations?.elevenlabs_connected && (
+                      <Button
+                        className="bg-white/5 border border-white/10 text-gray-200 hover:bg-white/10"
+                        disabled={savingEleven}
+                        onClick={unassignElevenAgent}
+                      >
+                        Unassign
+                      </Button>
+                    )}
+                    <Button
+                      className={client.integrations?.elevenlabs_connected
+                        ? 'bg-white/5 border border-white/10 text-gray-200 hover:bg-white/10'
+                        : 'bg-emerald-500 hover:bg-emerald-600 text-white'}
+                      onClick={openElevenAssign}
+                    >
+                      <Activity className="w-4 h-4 mr-2" />
+                      {client.integrations?.elevenlabs_connected ? 'Reassign' : 'Assign the client their Voice Agent'}
+                    </Button>
+                  </div>
+                </div>
+
+                {showElevenAssign && (
+                  <div className="rounded-xl border border-white/10 bg-black/20 p-4 space-y-3">
+                    {elevenLoading ? (
+                      <div className="text-sm text-white/60">Loading agents…</div>
+                    ) : elevenError ? (
+                      <div className="text-sm text-red-300">{elevenError}</div>
+                    ) : elevenAgents.length === 0 ? (
+                      <div className="text-sm text-white/60">No agents found in the ElevenLabs account.</div>
+                    ) : (
+                      <>
+                        <div className="text-xs text-white/60">Select an agent</div>
+                        <select
+                          value={selectedAgentId}
+                          onChange={(e) => setSelectedAgentId(e.target.value)}
+                          className="w-full rounded-lg border border-white/10 bg-zinc-900/60 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500/40 [&>option]:bg-zinc-800"
+                        >
+                          <option value="">— choose an agent —</option>
+                          {elevenAgents.map((a) => (
+                            <option key={a.agent_id} value={a.agent_id}>{a.name} — {a.agent_id}</option>
+                          ))}
+                        </select>
+                      </>
+                    )}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-sm text-white/60">{elevenMsg || ''}</div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          className="bg-white/5 border border-white/10 text-gray-200 hover:bg-white/10"
+                          onClick={() => setShowElevenAssign(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          className="bg-emerald-500 hover:bg-emerald-600 text-white"
+                          disabled={savingEleven || !selectedAgentId}
+                          onClick={saveElevenAgent}
+                        >
+                          {savingEleven ? 'Saving…' : 'Save'}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {!showElevenAssign && elevenMsg && <div className="text-sm text-white/60">{elevenMsg}</div>}
+              </CardContent>
+            </Card>
           </div>
         </div>
+
+        {/* ── Smart Menu Tracking (beacon) ── */}
+        <Card className="border-white/5 bg-white/[0.02]">
+          <CardHeader>
+            <CardTitle className="text-white text-lg flex items-center gap-2">
+              <Activity className="h-5 w-5 text-emerald-400" />
+              Smart Menu Tracking
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="text-sm text-white/70">
+              Install this one-line beacon in the Smart Menu site&apos;s <span className="font-mono">&lt;head&gt;</span> to track real visitor analytics. The token below identifies this client.
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all text-xs font-mono text-emerald-200">{beaconSnippet || 'Loading token…'}</pre>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className="bg-emerald-500 hover:bg-emerald-600 text-white" disabled={!beaconSnippet} onClick={copyBeacon}>
+                <Copy className="h-4 w-4 mr-2" />
+                {copied ? 'Copied ✅' : 'Copy beacon'}
+              </Button>
+              <Button
+                className="bg-white/5 border border-white/10 text-gray-200 hover:bg-white/10"
+                disabled={regenningToken}
+                onClick={regenerateSiteToken}
+              >
+                <RefreshCw className="h-4 w-4 mr-2" />
+                {regenningToken ? 'Regenerating…' : 'Regenerate token'}
+              </Button>
+            </div>
+
+            <div className="text-xs text-amber-300/80">
+              Regenerating invalidates the old snippet — any site still using it will stop reporting visits until you re-install the new one.
+            </div>
+            {siteTokenMsg ? <div className="text-sm text-white/70">{siteTokenMsg}</div> : null}
+          </CardContent>
+        </Card>
 
         <Card className="border-white/5 bg-white/[0.02]">
           <CardHeader>

@@ -12,7 +12,7 @@ import {
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search, HardHat } from "lucide-react";
+import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search, HardHat, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Globe } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -45,9 +45,42 @@ type IntegrationRow = {
 type CalendarEvent = {
   id: string;
   summary?: string;
-  start?: { dateTime?: string; date?: string };
-  end?: { dateTime?: string; date?: string };
+  start?: string;
+  end?: string;
   location?: string;
+};
+type SiteStats = {
+  total30d: number;
+  uniqueVisitors30d: number;
+  byDay: Record<string, number>;
+  topReferrers: { source: string; count: number }[];
+  deviceSplit: { mobile: number; desktop: number; tablet: number };
+};
+type VoiceAgentAnalytics = {
+  connected: boolean;
+  agent?: { id: string; name: string };
+  range?: { startUnix: number; endUnix: number };
+  totals?: {
+    totalConversations: number;
+    successful: number;
+    unsuccessful: number;
+    unknown: number;
+    successRatePct: number;
+    totalMinutes: number;
+    avgDurationSec: number;
+    avgRating: number | null;
+    inbound: number;
+    outbound: number;
+  };
+  byDay?: Record<string, number>;
+  error?: string;
+};
+type FeedbackItem = {
+  id: string;
+  message: string;
+  status: "pending" | "reviewing" | "resolved";
+  created_at: string;
+  attachment_count: number;
 };
 type WeeklyReport = {
   id: string;
@@ -77,8 +110,8 @@ type Reservation = {
 };
 
 function formatEventTime(e: CalendarEvent) {
-  const start = e.start?.dateTime || e.start?.date;
-  const end = e.end?.dateTime || e.end?.date;
+  const start = e.start;
+  const end = e.end;
   if (!start) return "—";
   const s = new Date(start);
   if (!end) return s.toLocaleString();
@@ -348,6 +381,21 @@ export default function ClientDashboardPage() {
   const [resSearch, setResSearch] = useState('');
   const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [menuClickStats, setMenuClickStats] = useState<{ total: number; byDay: Record<string, number> } | null>(null);
+  const [siteStats, setSiteStats] = useState<SiteStats | null>(null);
+
+  // Calendar
+  const [calendarError, setCalendarError] = useState<string | null>(null);
+
+  // Voice AI agent
+  const [voiceAgent, setVoiceAgent] = useState<VoiceAgentAnalytics | null>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+
+  // Feedback
+  const [feedbackMessage, setFeedbackMessage] = useState("");
+  const [feedbackFiles, setFeedbackFiles] = useState<File[]>([]);
+  const [feedbackSending, setFeedbackSending] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [feedbackHistory, setFeedbackHistory] = useState<FeedbackItem[]>([]);
 
   const clientId = client?.id || "";
   const isRealEstateClient = (client?.industry || "").trim().toLowerCase() === "real estate";
@@ -356,12 +404,100 @@ export default function ClientDashboardPage() {
 
   async function refreshCalendar(cid: string) {
     if (!cid) return;
+    setCalendarError(null);
     try {
-      const res = await fetch(`/api/calendar/events?clientId=${encodeURIComponent(cid)}`, { cache: "no-store" });
+      const start = new Date().toISOString();
+      const end = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
+      const res = await fetch(
+        `/api/calendar/events?clientId=${encodeURIComponent(cid)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+        { cache: "no-store" }
+      );
+      if (res.status === 401) {
+        const j = await res.json().catch(() => null);
+        if (j?.code === "RECONNECT_REQUIRED") {
+          setEvents([]);
+          setCalendarError("Calendar needs reconnection (ask TechOps).");
+          return;
+        }
+      }
       const json = res.ok ? await res.json() : null;
-      setEvents(Array.isArray(json?.events) ? json.events : []);
+      const raw: CalendarEvent[] = Array.isArray(json?.events) ? json.events : [];
+      const now = Date.now();
+      const upcoming = raw
+        .filter((e) => {
+          const endTime = e.end ? new Date(e.end).getTime() : e.start ? new Date(e.start).getTime() : 0;
+          return endTime >= now;
+        })
+        .sort((a, b) => {
+          const as = a.start ? new Date(a.start).getTime() : 0;
+          const bs = b.start ? new Date(b.start).getTime() : 0;
+          return as - bs;
+        });
+      setEvents(upcoming);
     } catch {
       setEvents([]);
+    }
+  }
+
+  async function refreshSiteStats() {
+    try {
+      const res = await fetch("/api/restaurant/site-visits", { cache: "no-store" });
+      if (res.ok) setSiteStats(await res.json());
+    } catch {
+      // ignore
+    }
+  }
+
+  async function refreshVoiceAgent() {
+    setVoiceLoading(true);
+    try {
+      const res = await fetch("/api/client/voice-agent/analytics", { cache: "no-store" });
+      if (res.ok) setVoiceAgent(await res.json());
+      else setVoiceAgent({ connected: false });
+    } catch {
+      setVoiceAgent({ connected: false });
+    } finally {
+      setVoiceLoading(false);
+    }
+  }
+
+  async function refreshFeedbackHistory() {
+    try {
+      const res = await fetch("/api/client/feedback", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        setFeedbackHistory(Array.isArray(json?.feedback) ? json.feedback : []);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function submitFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!feedbackMessage.trim()) {
+      setFeedbackMsg({ kind: "err", text: "Please enter a message." });
+      return;
+    }
+    setFeedbackSending(true);
+    setFeedbackMsg(null);
+    try {
+      const body = new FormData();
+      body.append("message", feedbackMessage.trim());
+      for (const f of feedbackFiles) body.append("files", f);
+      const res = await fetch("/api/client/feedback", { method: "POST", body });
+      if (!res.ok) {
+        const j = await res.json().catch(() => null);
+        throw new Error(j?.error || `Failed (${res.status})`);
+      }
+      setFeedbackMessage("");
+      setFeedbackFiles([]);
+      setFeedbackMsg({ kind: "ok", text: "Sent — we'll get back to you." });
+      await refreshFeedbackHistory();
+    } catch (err: unknown) {
+      setFeedbackMsg({ kind: "err", text: err instanceof Error ? err.message : "Failed to send feedback." });
+    } finally {
+      setFeedbackSending(false);
     }
   }
 
@@ -450,11 +586,16 @@ export default function ClientDashboardPage() {
     const { data: intRow } = await supabase.from("integrations").select("retell_connected,google_calendar_connected,google_calendar_embed_url,google_calendar_id,restaurant_menu_url").eq("client_id", clientRow.id).limit(1).maybeSingle();
     setIntegration((intRow as IntegrationRow) || null);
     setLoading(false);
-    await Promise.all([refreshWeeklyAnalysis(clientRow.id), refreshClientReports(clientRow.id)]);
+    await Promise.all([
+      refreshWeeklyAnalysis(clientRow.id),
+      refreshClientReports(clientRow.id),
+      refreshVoiceAgent(),
+      refreshFeedbackHistory(),
+    ]);
     if (intRow?.google_calendar_connected) await refreshCalendar(clientRow.id);
     const isRest = (clientRow.industry || "").trim().toLowerCase() === "restaurant";
     if (isRest) {
-      await Promise.all([refreshReservations(), refreshMenuClickStats()]);
+      await Promise.all([refreshReservations(), refreshMenuClickStats(), refreshSiteStats()]);
     }
   }
 
@@ -498,19 +639,33 @@ export default function ClientDashboardPage() {
     return true;
   });
 
-  // Menu click chart — last 7 days
-  const last7Days = useMemo(() => {
+  // Website visits chart — last 7 days (real visitor data)
+  const siteVisitsLast7 = useMemo(() => {
     const days: { label: string; date: string; count: number }[] = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const iso = d.toISOString().slice(0, 10);
-      days.push({ label: d.toLocaleDateString('en-US', { weekday: 'short' }), date: iso, count: menuClickStats?.byDay[iso] ?? 0 });
+      days.push({ label: d.toLocaleDateString('en-US', { weekday: 'short' }), date: iso, count: siteStats?.byDay[iso] ?? 0 });
     }
     return days;
-  }, [menuClickStats]);
+  }, [siteStats]);
 
-  const maxClicks = Math.max(...last7Days.map(d => d.count), 1);
+  const maxVisits = Math.max(...siteVisitsLast7.map(d => d.count), 1);
+
+  // Voice agent conversations chart — last 7 days
+  const voiceLast7 = useMemo(() => {
+    const days: { label: string; date: string; count: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      days.push({ label: d.toLocaleDateString('en-US', { weekday: 'short' }), date: iso, count: voiceAgent?.byDay?.[iso] ?? 0 });
+    }
+    return days;
+  }, [voiceAgent]);
+
+  const maxVoice = Math.max(...voiceLast7.map(d => d.count), 1);
 
   return (
     <ClientShell>
@@ -568,7 +723,7 @@ export default function ClientDashboardPage() {
                         Open Smart Menu
                         <ExternalLink className="h-4 w-4 opacity-75" />
                       </button>
-                      <p className="mt-3 text-center text-xs text-slate-400/60">Opens in a new tab · clicks are tracked</p>
+                      <p className="mt-3 text-center text-xs text-slate-400/60">Opens in a new tab{menuClickStats?.total ? ` · opened ${menuClickStats.total}× from dashboard (30d)` : ""}</p>
                     </div>
                   ) : (
                     <div className="mt-5 rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">
@@ -577,30 +732,78 @@ export default function ClientDashboardPage() {
                   )}
                 </ClientPanel>
 
-                {/* Menu Click Analytics */}
+                {/* Menu Analytics — real website visits */}
                 <ClientPanel className="p-5 sm:p-6">
-                  <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Menu Analytics</div>
-                  <div className="mt-2 text-xl font-semibold text-white">
-                    {menuClickStats?.total ?? 0}
-                    <span className="ml-2 text-base font-normal text-slate-300/60">total clicks (30d)</span>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Menu Analytics</div>
+                      <div className="mt-2 text-xl font-semibold text-white">
+                        {siteStats?.total30d ?? 0}
+                        <span className="ml-2 text-base font-normal text-slate-300/60">website visits (30d)</span>
+                      </div>
+                      <div className="mt-1 text-sm text-slate-300/55">{siteStats?.uniqueVisitors30d ?? 0} unique visitors</div>
+                    </div>
+                    <button onClick={refreshSiteStats} className="rounded-[0.8rem] border border-white/10 bg-white/[0.05] p-2 text-slate-300 hover:bg-white/[0.10] transition" title="Refresh">
+                      <RefreshCw className="h-4 w-4" />
+                    </button>
                   </div>
-                  <div className="mt-5 space-y-2">
-                    {last7Days.map(d => (
-                      <div key={d.date}>
-                        <div className="flex items-center justify-between text-xs text-slate-300/55 mb-1">
-                          <span>{d.label}</span>
-                          <span>{d.count}</span>
+
+                  {(siteStats?.total30d ?? 0) === 0 ? (
+                    <div className="mt-5 rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">
+                      No visits tracked yet. Make sure the Smart Menu site has the tracking beacon installed (TechOps).
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-5 space-y-2">
+                        {siteVisitsLast7.map(d => (
+                          <div key={d.date}>
+                            <div className="flex items-center justify-between text-xs text-slate-300/55 mb-1">
+                              <span>{d.label}</span>
+                              <span>{d.count}</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-white/[0.06]">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-400 transition-all"
+                                style={{ width: `${Math.max(d.count > 0 ? 4 : 0, Math.round((d.count / maxVisits) * 100))}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Device split */}
+                      <div className="mt-5 grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-[1rem] border border-white/10 bg-white/[0.05] px-2 py-2.5">
+                          <div className="flex items-center justify-center gap-1 text-xs text-slate-300/55"><Smartphone className="h-3 w-3" />Mobile</div>
+                          <div className="mt-1 text-lg font-semibold text-white">{siteStats?.deviceSplit.mobile ?? 0}</div>
                         </div>
-                        <div className="h-2 rounded-full bg-white/[0.06]">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-orange-400 to-rose-400 transition-all"
-                            style={{ width: `${Math.max(d.count > 0 ? 4 : 0, Math.round((d.count / maxClicks) * 100))}%` }}
-                          />
+                        <div className="rounded-[1rem] border border-white/10 bg-white/[0.05] px-2 py-2.5">
+                          <div className="flex items-center justify-center gap-1 text-xs text-slate-300/55"><Monitor className="h-3 w-3" />Desktop</div>
+                          <div className="mt-1 text-lg font-semibold text-white">{siteStats?.deviceSplit.desktop ?? 0}</div>
+                        </div>
+                        <div className="rounded-[1rem] border border-white/10 bg-white/[0.05] px-2 py-2.5">
+                          <div className="flex items-center justify-center gap-1 text-xs text-slate-300/55"><Monitor className="h-3 w-3" />Tablet</div>
+                          <div className="mt-1 text-lg font-semibold text-white">{siteStats?.deviceSplit.tablet ?? 0}</div>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                  <p className="mt-4 text-xs text-slate-400/50">Last 7 days · updates on each menu open</p>
+
+                      {/* Top sources */}
+                      {siteStats?.topReferrers?.length ? (
+                        <div className="mt-5">
+                          <div className="text-xs uppercase tracking-[0.16em] text-slate-300/50 mb-2">Top sources</div>
+                          <div className="space-y-1.5">
+                            {siteStats.topReferrers.map((r) => (
+                              <div key={r.source} className="flex items-center justify-between text-sm text-slate-200/70">
+                                <span className="flex items-center gap-1.5 truncate"><Globe className="h-3 w-3 shrink-0 opacity-60" />{r.source}</span>
+                                <span className="text-slate-300/55">{r.count}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                  <p className="mt-4 text-xs text-slate-400/50">Last 30 days · real visitor data from the Smart Menu site</p>
                 </ClientPanel>
               </ClientReveal>
 
@@ -798,8 +1001,86 @@ export default function ClientDashboardPage() {
                     <div className="mt-2 text-sm text-slate-200/66">{formatEventTime(e)}</div>
                     {e.location ? <div className="mt-1 text-xs text-slate-300/55">{e.location}</div> : null}
                   </div>
-                )) : <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">No upcoming events loaded.</div>}
+                )) : calendarError ? (
+                  <div className="rounded-[1.35rem] border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-100">{calendarError}</div>
+                ) : !integration?.google_calendar_connected ? (
+                  <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">Connect Google Calendar (TechOps) to see upcoming events.</div>
+                ) : (
+                  <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">No upcoming events in the next 60 days.</div>
+                )}
               </div>
+            </ClientPanel>
+          </ClientReveal>
+
+          {/* ── Your Voice AI Agent (ElevenLabs) ───────────────────────── */}
+          <ClientReveal delay={0.19} className="mt-6">
+            <ClientPanel className="p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-4 flex-wrap">
+                <div>
+                  <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Voice Intelligence</div>
+                  <div className="mt-2 flex items-center gap-2 text-2xl font-semibold text-white">
+                    <Mic className="h-6 w-6 text-emerald-300" />Your Voice AI Agent
+                  </div>
+                  {voiceAgent?.connected && voiceAgent.agent ? (
+                    <div className="mt-2">
+                      <div className="text-lg font-semibold text-white">{voiceAgent.agent.name}</div>
+                      <div className="mt-0.5 text-xs font-mono text-slate-300/55">ID: {voiceAgent.agent.id}</div>
+                    </div>
+                  ) : (
+                    <div className="mt-2 text-sm text-slate-200/64">Real-time performance of your AI voice agent.</div>
+                  )}
+                </div>
+                <Button className={clientButtonClass()} onClick={refreshVoiceAgent} disabled={voiceLoading}>{voiceLoading ? "Loading..." : "Refresh"}</Button>
+              </div>
+
+              {!voiceAgent || !voiceAgent.connected ? (
+                <div className="mt-6 rounded-[1.35rem] border border-white/10 bg-white/[0.05] p-4 text-sm text-slate-200/65">
+                  Your AI voice agent isn&apos;t set up yet. Your MG&amp;CO team will connect it shortly.
+                </div>
+              ) : (
+                <>
+                  {voiceAgent.error ? (
+                    <div className="mt-6 rounded-[1.35rem] border border-amber-400/20 bg-amber-500/10 p-3 text-xs text-amber-100">Live data temporarily unavailable.</div>
+                  ) : null}
+                  {voiceAgent.totals ? (
+                    <>
+                      <div className="mt-6 grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+                        {[
+                          { label: "Conversations", value: voiceAgent.totals.totalConversations },
+                          { label: "Success Rate", value: `${voiceAgent.totals.successRatePct}%` },
+                          { label: "Total Minutes", value: voiceAgent.totals.totalMinutes },
+                          { label: "Avg Duration", value: `${voiceAgent.totals.avgDurationSec}s` },
+                          { label: "Avg Rating", value: voiceAgent.totals.avgRating ?? "—" },
+                          { label: "In / Out", value: `${voiceAgent.totals.inbound} / ${voiceAgent.totals.outbound}` },
+                        ].map((kpi) => (
+                          <div key={kpi.label} className="rounded-[1.45rem] border border-white/10 bg-white/[0.06] p-4">
+                            <div className="text-xs uppercase tracking-[0.16em] text-slate-300/50">{kpi.label}</div>
+                            <div className="mt-2 text-2xl font-semibold text-white">{kpi.value}</div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-6 rounded-[1.45rem] border border-white/10 bg-black/20 p-5">
+                        <div className="text-sm font-semibold text-white">Conversations · last 7 days</div>
+                        <div className="mt-4 space-y-2">
+                          {voiceLast7.map((d) => (
+                            <div key={d.date}>
+                              <div className="flex items-center justify-between text-xs text-slate-300/55 mb-1">
+                                <span>{d.label}</span>
+                                <span>{d.count}</span>
+                              </div>
+                              <div className="h-2 rounded-full bg-white/[0.06]">
+                                <div className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-400 transition-all" style={{ width: `${Math.max(d.count > 0 ? 4 : 0, Math.round((d.count / maxVoice) * 100))}%` }} />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="mt-4 text-xs text-slate-400/50">Last 30 days · live data from ElevenLabs</p>
+                      </div>
+                    </>
+                  ) : null}
+                </>
+              )}
             </ClientPanel>
           </ClientReveal>
 
@@ -819,6 +1100,94 @@ export default function ClientDashboardPage() {
               {weeklyReport?.analysis_json?.charts?.length ? <div className="mt-6 grid gap-4 lg:grid-cols-2">{weeklyReport.analysis_json.charts.map((chart) => <div key={chart.id} className="rounded-[1.45rem] border border-white/10 bg-black/20 p-5"><div className="text-lg font-semibold text-white">{chart.title}</div><div className="mt-4 space-y-3">{chart.points.map((point) => <div key={`${chart.id}-${point.label}`}><div className="flex items-center justify-between text-sm text-slate-200/72"><span>{point.label}</span><span>{point.value}</span></div><div className="mt-2 h-3 rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-[#ffb56e] via-[#ff7b7e] to-[#7ea1ff]" style={{ width: `${Math.max(4, Math.round((point.value / Math.max(...chart.points.map((x) => x.value), 1)) * 100))}%` }} /></div></div>)}</div></div>)}</div> : null}
               {clientReportsError ? <div className="mt-6 text-sm text-red-100">{clientReportsError}</div> : null}
               {clientReports.length ? <div className="mt-6 overflow-hidden rounded-[1.45rem] border border-white/10 bg-black/20">{clientReports.map((report) => <div key={report.id} className="flex items-center justify-between gap-3 border-t border-white/5 px-4 py-4 first:border-t-0"><div><div className="text-sm text-white/88">{report.file_name}</div><div className="text-xs text-slate-300/52">{new Date(report.created_at).toLocaleDateString()}</div></div>{report.download_url ? <a href={report.download_url} target="_blank" rel="noreferrer" className={`${clientButtonClass()} inline-flex items-center px-4 py-2 text-xs`}>Download</a> : <span className="text-xs text-slate-300/45">Unavailable</span>}</div>)}</div> : null}
+            </ClientPanel>
+          </ClientReveal>
+
+          {/* ── Any feedback for the Team? ─────────────────────────────── */}
+          <ClientReveal delay={0.26} className="mt-6">
+            <ClientPanel className="p-5 sm:p-6">
+              <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Support</div>
+              <div className="mt-2 flex items-center gap-2 text-2xl font-semibold text-white">
+                <MessageSquare className="h-6 w-6 text-sky-300" />Any feedback for the Team?
+              </div>
+              <div className="mt-2 text-sm text-slate-200/64">Questions, requests, or anything about your experience — your MG&amp;CO team gets it instantly.</div>
+
+              <form onSubmit={submitFeedback} className="mt-5 space-y-4">
+                <textarea
+                  value={feedbackMessage}
+                  onChange={(e) => setFeedbackMessage(e.target.value)}
+                  rows={4}
+                  placeholder="Tell us what's on your mind…"
+                  className="w-full rounded-[1rem] border border-white/10 bg-white/[0.06] px-4 py-3 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 focus:bg-white/[0.09] transition resize-none"
+                />
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 rounded-[1rem] border border-white/10 bg-white/[0.05] px-4 py-2.5 text-sm text-slate-300 hover:bg-white/[0.09] transition">
+                    <Paperclip className="h-4 w-4" />
+                    Attach files
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => setFeedbackFiles((prev) => [...prev, ...Array.from(e.target.files || [])])}
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={feedbackSending}
+                    className="flex items-center gap-2 rounded-[1rem] bg-gradient-to-r from-sky-500 to-cyan-500 px-5 py-2.5 text-sm font-medium text-white hover:from-sky-400 hover:to-cyan-400 disabled:opacity-60 transition"
+                  >
+                    <Send className="h-4 w-4" />
+                    {feedbackSending ? "Sending…" : "Send"}
+                  </button>
+                </div>
+
+                {feedbackFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {feedbackFiles.map((f, i) => (
+                      <span key={`${f.name}-${i}`} className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1 text-xs text-slate-200/75">
+                        {f.name}
+                        <button type="button" onClick={() => setFeedbackFiles((prev) => prev.filter((_, idx) => idx !== i))} className="text-slate-400 hover:text-white transition">
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {feedbackMsg && (
+                  <div className={`rounded-[1rem] border px-4 py-2.5 text-sm ${feedbackMsg.kind === "ok" ? "border-emerald-400/20 bg-emerald-500/10 text-emerald-100" : "border-red-400/20 bg-red-500/10 text-red-100"}`}>
+                    {feedbackMsg.text}
+                  </div>
+                )}
+              </form>
+
+              {feedbackHistory.length > 0 && (
+                <div className="mt-6">
+                  <div className="text-xs uppercase tracking-[0.16em] text-slate-300/50 mb-2">Your submissions</div>
+                  <div className="overflow-hidden rounded-[1.35rem] border border-white/10 bg-black/20">
+                    {feedbackHistory.map((f) => (
+                      <div key={f.id} className="flex items-start justify-between gap-3 border-t border-white/5 px-4 py-3 first:border-t-0">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm text-white/85">{f.message}</div>
+                          <div className="mt-0.5 text-xs text-slate-300/52">
+                            {new Date(f.created_at).toLocaleDateString()}
+                            {f.attachment_count > 0 ? ` · ${f.attachment_count} attachment${f.attachment_count === 1 ? "" : "s"}` : ""}
+                          </div>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs ${
+                          f.status === "resolved" ? "bg-emerald-500/15 text-emerald-300"
+                          : f.status === "reviewing" ? "bg-sky-500/15 text-sky-300"
+                          : "bg-amber-500/15 text-amber-300"
+                        }`}>
+                          {f.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </ClientPanel>
           </ClientReveal>
         </>
