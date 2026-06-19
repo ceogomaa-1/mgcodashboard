@@ -1,7 +1,88 @@
 // app/api/calendar/events/route.ts
 import { NextResponse } from "next/server";
 import { google } from "googleapis";
+import type { VEvent } from "node-ical";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type OutEvent = {
+  id: string;
+  summary: string;
+  start: string;
+  end?: string;
+  location?: string;
+};
+
+// node-ical types some VEVENT fields (summary/location) as string | { val, params }.
+function icalStr(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (v && typeof v === "object" && "val" in v) {
+    return String((v as { val: unknown }).val ?? "");
+  }
+  return "";
+}
+
+// Read the SAME public calendar the embed iframe uses, via its iCal feed.
+// No OAuth required — works for clients connected by embed URL only.
+async function fetchPublicICal(
+  calendarId: string,
+  winStart: Date,
+  winEnd: Date
+): Promise<{ events?: OutEvent[]; warning?: string }> {
+  const feedUrl = `https://calendar.google.com/calendar/ical/${encodeURIComponent(
+    calendarId
+  )}/public/basic.ics`;
+
+  const r = await fetch(feedUrl, { cache: "no-store" });
+  if (r.status === 404) {
+    return {
+      events: [],
+      warning: "Calendar is private; connect via OAuth or make it public.",
+    };
+  }
+  if (!r.ok) {
+    return { events: [], warning: `Could not load calendar feed (${r.status}).` };
+  }
+
+  const icsText = await r.text();
+  const mod = await import("node-ical");
+  const maybeDefault = (mod as unknown as { default?: typeof mod }).default;
+  const ical = maybeDefault ?? mod;
+  const data = await ical.async.parseICS(icsText);
+  const out: OutEvent[] = [];
+
+  for (const k in data) {
+    const ev = data[k] as VEvent;
+    if (!ev || ev.type !== "VEVENT") continue;
+
+    if (ev.rrule) {
+      const durMs =
+        (ev.end?.getTime?.() ?? 0) - (ev.start?.getTime?.() ?? 0);
+      for (const d of ev.rrule.between(winStart, winEnd, true)) {
+        out.push({
+          id: `${ev.uid}-${d.toISOString()}`,
+          summary: icalStr(ev.summary) || "(No title)",
+          start: d.toISOString(),
+          end: new Date(d.getTime() + (durMs > 0 ? durMs : 0)).toISOString(),
+          location: icalStr(ev.location),
+        });
+      }
+    } else if (ev.start && ev.start >= winStart && ev.start <= winEnd) {
+      out.push({
+        id: String(ev.uid),
+        summary: icalStr(ev.summary) || "(No title)",
+        start: new Date(ev.start).toISOString(),
+        end: ev.end ? new Date(ev.end).toISOString() : undefined,
+        location: icalStr(ev.location),
+      });
+    }
+  }
+
+  out.sort((a, b) => +new Date(a.start) - +new Date(b.start));
+  return { events: out };
+}
 
 export async function GET(req: Request) {
   try {
@@ -16,6 +97,9 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
+
+    const winStart = new Date(start);
+    const winEnd = new Date(end);
 
     const { data: integ, error: iErr } = await supabaseAdmin
       .from("integrations")
@@ -32,69 +116,69 @@ export async function GET(req: Request) {
       return NextResponse.json({ events: [], warning: "Calendar not connected" });
     }
 
-    if (!integ.google_refresh_token) {
-      return NextResponse.json(
-        { error: "Missing refresh token. Reconnect Google Calendar.", code: "RECONNECT_REQUIRED" },
-        { status: 401 }
-      );
-    }
-
-    const clientIdEnv = process.env.GOOGLE_CLIENT_ID;
-    const clientSecretEnv = process.env.GOOGLE_CLIENT_SECRET;
-
-    if (!clientIdEnv || !clientSecretEnv) {
-      return NextResponse.json(
-        { error: "Missing GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET in env" },
-        { status: 500 }
-      );
-    }
-
-    const oauth2Client = new google.auth.OAuth2(clientIdEnv, clientSecretEnv);
-
-    oauth2Client.setCredentials({
-      access_token: integ.google_access_token || undefined,
-      refresh_token: integ.google_refresh_token || undefined,
-    });
-
-    const calendar = google.calendar({ version: "v3", auth: oauth2Client });
-
     const calendarId = integ.google_calendar_id || "primary";
 
-    let resp;
-    try {
-      resp = await calendar.events.list({
-        calendarId,
-        timeMin: start,
-        timeMax: end,
-        singleEvents: true,
-        orderBy: "startTime",
-        maxResults: 2500,
-      });
-    } catch (e: any) {
-      const msg = String(e?.message || e);
+    // ── Path 1: OAuth (correct when a refresh token is present) ──
+    if (integ.google_refresh_token) {
+      const clientIdEnv = process.env.GOOGLE_CLIENT_ID;
+      const clientSecretEnv = process.env.GOOGLE_CLIENT_SECRET;
 
-      // This is the exact issue you're seeing: refresh token is invalid/revoked.
-      if (msg.includes("invalid_grant")) {
-        return NextResponse.json(
-          { error: "Google token expired/revoked. Reconnect Google Calendar.", code: "RECONNECT_REQUIRED" },
-          { status: 401 }
-        );
+      if (clientIdEnv && clientSecretEnv) {
+        const oauth2Client = new google.auth.OAuth2(clientIdEnv, clientSecretEnv);
+        oauth2Client.setCredentials({
+          access_token: integ.google_access_token || undefined,
+          refresh_token: integ.google_refresh_token || undefined,
+        });
+        const calendar = google.calendar({ version: "v3", auth: oauth2Client });
+
+        try {
+          const resp = await calendar.events.list({
+            calendarId,
+            timeMin: start,
+            timeMax: end,
+            singleEvents: true,
+            orderBy: "startTime",
+            maxResults: 2500,
+          });
+
+          const events: OutEvent[] = (resp.data.items || []).map((ev) => ({
+            id: String(ev.id),
+            summary: ev.summary || "(No title)",
+            start: String(ev.start?.dateTime || ev.start?.date),
+            end: ev.end?.dateTime || ev.end?.date || undefined,
+            location: ev.location || "",
+          }));
+
+          return NextResponse.json({ events, calendarId });
+        } catch (e: any) {
+          const msg = String(e?.message || e);
+          // Token revoked/expired → fall through to the public iCal feed.
+          if (!msg.includes("invalid_grant")) {
+            // Non-auth error: still try the public feed before giving up.
+          }
+          const fallback = await fetchPublicICal(calendarId, winStart, winEnd);
+          if (fallback.events && fallback.events.length) {
+            return NextResponse.json({ events: fallback.events, calendarId });
+          }
+          return NextResponse.json({
+            events: fallback.events ?? [],
+            calendarId,
+            warning:
+              fallback.warning ||
+              "Google token expired/revoked. Reconnect Google Calendar.",
+          });
+        }
       }
-
-      return NextResponse.json({ error: msg }, { status: 500 });
+      // Missing OAuth env → fall through to public feed.
     }
 
-    const events =
-      (resp.data.items || []).map((ev) => ({
-        id: ev.id,
-        summary: ev.summary || "(No title)",
-        start: ev.start?.dateTime || ev.start?.date,
-        end: ev.end?.dateTime || ev.end?.date,
-        location: ev.location || "",
-        description: ev.description || "",
-      })) ?? [];
-
-    return NextResponse.json({ events, calendarId });
+    // ── Path 2: public iCal feed (embed-only clients, no refresh token) ──
+    const fallback = await fetchPublicICal(calendarId, winStart, winEnd);
+    return NextResponse.json({
+      events: fallback.events ?? [],
+      calendarId,
+      ...(fallback.warning ? { warning: fallback.warning } : {}),
+    });
   } catch (e: any) {
     return NextResponse.json(
       { error: String(e?.message || e) },

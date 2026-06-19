@@ -372,10 +372,44 @@ export default function TechOpsClientDetails() {
     setUploadingReports(false);
   };
 
-  const refreshClient = async () => {
-    const { data, error } = await supabase.from('clients').select('*, integrations(*)').eq('id', clientId).single();
-    if (!error && data) setClient(normalizeClient(data));
+  // Overlay the ElevenLabs assignment onto the client.integrations object.
+  const applyElevenAssignment = (a: {
+    elevenlabs_agent_id?: string | null;
+    elevenlabs_agent_name?: string | null;
+    elevenlabs_connected?: boolean | null;
+  }) => {
+    setClient((prev) =>
+      prev
+        ? {
+            ...prev,
+            integrations: {
+              ...(prev.integrations ?? {}),
+              elevenlabs_agent_id: a.elevenlabs_agent_id ?? null,
+              elevenlabs_agent_name: a.elevenlabs_agent_name ?? null,
+              elevenlabs_connected: !!a.elevenlabs_connected,
+            },
+          }
+        : prev
+    );
   };
+
+  // Read the assignment through the server route (service role) — no dependency
+  // on anon-key RLS for this admin read.
+  const loadElevenAssignment = async () => {
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/elevenlabs`, { cache: 'no-store' });
+      const json = await res.json();
+      if (res.ok) applyElevenAssignment(json);
+    } catch {
+      /* non-fatal: falls back to the browser-loaded integration row */
+    }
+  };
+
+  useEffect(() => {
+    if (!clientId) return;
+    loadElevenAssignment();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId]);
 
   // ── Smart Menu tracking beacon ──
   const loadSiteToken = async () => {
@@ -464,7 +498,7 @@ export default function TechOpsClientDetails() {
       const json = await res.json();
       if (!res.ok || !json?.ok) { setElevenMsg(json?.error || 'Failed to save.'); return; }
       setElevenMsg('Agent assigned ✅');
-      await refreshClient();
+      applyElevenAssignment(json);
       setShowElevenAssign(false);
     } catch (e: unknown) {
       setElevenMsg(e instanceof Error ? e.message : 'Failed to save.');
@@ -486,7 +520,7 @@ export default function TechOpsClientDetails() {
       const json = await res.json();
       if (!res.ok || !json?.ok) { setElevenMsg(json?.error || 'Failed to unassign.'); return; }
       setSelectedAgentId('');
-      await refreshClient();
+      applyElevenAssignment(json);
     } catch (e: unknown) {
       setElevenMsg(e instanceof Error ? e.message : 'Failed to unassign.');
     } finally {

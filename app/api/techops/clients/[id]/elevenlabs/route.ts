@@ -80,5 +80,22 @@ export async function POST(
     if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true }, { status: 200 });
+  // Re-fetch the saved assignment so the UI can update without a full reload.
+  const { data: saved, error: refErr } = await supabaseAdmin
+    .from("integrations")
+    .select("elevenlabs_agent_id, elevenlabs_agent_name, elevenlabs_connected")
+    .eq("client_id", clientId)
+    .maybeSingle();
+
+  if (refErr) return NextResponse.json({ error: refErr.message }, { status: 500 });
+
+  return NextResponse.json(
+    {
+      ok: true,
+      elevenlabs_agent_id: saved?.elevenlabs_agent_id ?? null,
+      elevenlabs_agent_name: saved?.elevenlabs_agent_name ?? null,
+      elevenlabs_connected: !!saved?.elevenlabs_connected,
+    },
+    { status: 200 }
+  );
 }

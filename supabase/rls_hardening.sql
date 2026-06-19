@@ -1,0 +1,90 @@
+-- ============================================================================
+-- MG&CO Dashboard — RLS HARDENING PROPOSAL  (DO NOT AUTO-APPLY)
+-- Reviewed against the live DB + auth model on 2026-06-18.
+--
+-- THE EXPOSURE
+-- ------------
+-- `clients` and `integrations` have Row Level Security DISABLED. With RLS off,
+-- any session using the anon key can read EVERY client's row — including, on
+-- `integrations`: google tokens, site_visit_token, elevenlabs assignment, and
+-- PLAINTEXT Retell/automation/Google account passwords.
+--
+-- ⚠️ WHY YOU CANNOT JUST "ALTER TABLE ... ENABLE RLS" RIGHT NOW
+-- ------------------------------------------------------------
+-- Enabling RLS today would NOT break the CLIENT dashboard, but it WOULD break
+-- the TECHOPS admin dashboard. Here is exactly why:
+--
+--  * CLIENT side — SAFE. The "Clients can view their integrations" / "Clients
+--    can view their own data" policies map rows by owner_email = auth.email().
+--    All 5 clients have matching auth.users, and the client dashboard's browser
+--    reads (clients + integrations, app/client/dashboard/page.tsx) satisfy them.
+--
+--  * TECHOPS side — BREAKS. The existing admin policies on both tables check:
+--        EXISTS (SELECT 1 FROM public.users WHERE users.id = auth.uid()
+--                                              AND users.role = 'TECHOPS')
+--    but public.users contains ZERO rows with role='TECHOPS'. TechOps logs in
+--    via Microsoft OAuth and is identified by a JWT role claim / TECHOPS_EMAILS
+--    allowlist (see lib/auth/access.ts) — NOT by a public.users row. So that
+--    policy grants TechOps NOTHING. And the TechOps client-detail page
+--    (app/techops/clients/[id]/page.tsx) reads `clients` + `integrations(*)`
+--    DIRECTLY FROM THE BROWSER (anon key). With RLS on, those reads return
+--    empty → the page redirects to /techops/dashboard and all integration data
+--    disappears. The admin panel effectively goes dark.
+--
+-- ============================================================================
+-- REQUIRED BEFORE ENABLING — pick ONE, then run the ALTERs at the bottom.
+-- ============================================================================
+--
+-- OPTION A (recommended): move the TWO TechOps browser reads to server routes
+-- ---------------------------------------------------------------------------
+-- Repoint these browser reads onto server routes that use the SERVICE ROLE
+-- (the same pattern already used by site-token & elevenlabs):
+--    1. TechOps client list  (techops dashboard)
+--    2. TechOps client detail: supabase.from('clients').select('*, integrations(*)')
+-- After that, the only browser readers of clients/integrations are CLIENTS,
+-- who are fully covered by the existing client policies → enabling RLS is safe.
+--
+-- OPTION B: fix the admin policies to match the real TechOps auth (is_techops())
+-- ---------------------------------------------------------------------------
+-- is_techops() already exists and reads the JWT role claim:
+--    (auth.jwt() ->> 'role')='techops'  OR  user_metadata/app_metadata role.
+-- Swap the dead users-role admin policies for is_techops()-based ones:
+--
+--   drop policy if exists "TechOps can view all clients" on public.clients;
+--   create policy "techops_all_clients" on public.clients
+--     for all to authenticated using (is_techops()) with check (is_techops());
+--
+--   drop policy if exists "TechOps can manage all integrations" on public.integrations;
+--   create policy "techops_all_integrations" on public.integrations
+--     for all to authenticated using (is_techops()) with check (is_techops());
+--
+-- ‼️ PREREQUISITE for Option B: confirm the Azure/Microsoft TechOps login
+--    actually carries role='techops' in user_metadata/app_metadata. It is NOT
+--    confirmed (TECHOPS_EMAILS isn't even set, and requireTechOps() currently
+--    falls back to "any authenticated user"). If the claim is absent,
+--    is_techops() returns false in the browser and Option B will ALSO lock
+--    TechOps out — in which case you MUST use Option A.
+--
+-- ============================================================================
+-- ONLY AFTER Option A or a verified Option B — enable enforcement:
+-- ============================================================================
+-- alter table public.integrations enable row level security;
+-- alter table public.clients      enable row level security;
+--
+-- Verify:
+--   select c.relname, c.relrowsecurity from pg_class c
+--     join pg_namespace n on n.oid=c.relnamespace
+--    where n.nspname='public' and c.relname in ('clients','integrations');
+--   -- both relrowsecurity should be TRUE, and BOTH dashboards still load.
+
+-- ── client_reports: RLS already ON but 0 policies (server routes use service ──
+-- role, so unaffected). Add these only if the client dashboard ever reads it
+-- directly from the browser:
+-- create policy "client_read_own_reports" on public.client_reports
+--   for select to authenticated using (client_id = current_client_id());
+-- create policy "techops_all_reports" on public.client_reports
+--   for all to authenticated using (is_techops()) with check (is_techops());
+
+-- ── SEPARATE, DEEPER ISSUE (not RLS): integrations stores Retell/automation/ ──
+-- Google passwords in PLAINTEXT. RLS limits who can read them, but encrypting
+-- them at rest (or moving to a secrets store) is a recommended follow-up.

@@ -434,6 +434,8 @@ export default function ClientDashboardPage() {
           return as - bs;
         });
       setEvents(upcoming);
+      // Surface a soft warning (e.g. private calendar) instead of a blank panel.
+      if (!upcoming.length && json?.warning) setCalendarError(json.warning);
     } catch {
       setEvents([]);
     }
