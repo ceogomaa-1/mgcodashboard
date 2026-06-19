@@ -12,7 +12,7 @@ import {
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Search, HardHat, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Globe } from "lucide-react";
+import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Trash2, Search, HardHat, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Globe } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -367,6 +367,7 @@ export default function ClientDashboardPage() {
   const [client, setClient] = useState<ClientRow | null>(null);
   const [integration, setIntegration] = useState<IntegrationRow | null>(null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [dismissedEventIds, setDismissedEventIds] = useState<Set<string>>(new Set());
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
   const [weeklyLoading, setWeeklyLoading] = useState(false);
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
@@ -576,6 +577,22 @@ export default function ClientDashboardPage() {
     } catch { /* ignore */ }
   }
 
+  async function handleDeleteReservation(id: string) {
+    if (!window.confirm('Remove this reservation permanently? This cannot be undone.')) return;
+    try {
+      const res = await fetch('/api/restaurant/reservations', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to remove');
+      setReservations(prev => prev.filter(r => r.id !== id));
+      if (editingReservation?.id === id) setEditingReservation(null);
+    } catch (e: any) {
+      alert(e.message || 'Could not remove reservation');
+    }
+  }
+
   async function loadMeAndClient() {
     setLoading(true);
     const { data: authData } = await supabase.auth.getUser();
@@ -611,6 +628,23 @@ export default function ClientDashboardPage() {
     refreshCalendar(clientId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, integration?.google_calendar_connected]);
+
+  useEffect(() => {
+    if (!clientId) return;
+    try {
+      const raw = localStorage.getItem(`mgco_dismissed_events_${clientId}`);
+      if (raw) setDismissedEventIds(new Set(JSON.parse(raw)));
+    } catch { /* ignore */ }
+  }, [clientId]);
+
+  function dismissEvent(id: string) {
+    setDismissedEventIds(prev => {
+      const next = new Set(prev);
+      next.add(id);
+      try { localStorage.setItem(`mgco_dismissed_events_${clientId}`, JSON.stringify([...next])); } catch {}
+      return next;
+    });
+  }
 
   const calendarStatus = integration?.google_calendar_embed_url ? "Embedded" : integration?.google_calendar_connected ? "Connected" : "Not connected";
   const calendarEmbedUrl = useMemo(() => {
@@ -930,6 +964,12 @@ export default function ClientDashboardPage() {
                               >
                                 <Pencil className="h-3 w-3" />Edit
                               </button>
+                              <button
+                                onClick={() => handleDeleteReservation(r.id)}
+                                className="rounded-[0.7rem] border border-red-400/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 hover:bg-red-500/20 transition flex items-center gap-1"
+                              >
+                                <Trash2 className="h-3 w-3" />Remove
+                              </button>
                               {r.status === 'confirmed' && (
                                 <>
                                   <button
@@ -997,8 +1037,15 @@ export default function ClientDashboardPage() {
               <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Upcoming Events</div>
               <div className="mt-2 text-xl font-semibold text-white">Live feed snapshot</div>
               <div className="mt-5 space-y-3">
-                {events.length ? events.slice(0, 8).map((e) => (
-                  <div key={e.id} className="rounded-[1.35rem] border border-white/10 bg-white/[0.055] p-4">
+                {events.filter(e => !dismissedEventIds.has(e.id)).length ? events.filter(e => !dismissedEventIds.has(e.id)).slice(0, 8).map((e) => (
+                  <div key={e.id} className="relative rounded-[1.35rem] border border-white/10 bg-white/[0.055] p-4 pr-10">
+                    <button
+                      onClick={() => dismissEvent(e.id)}
+                      title="Remove from view"
+                      className="absolute right-3 top-3 rounded-full p-1 text-slate-400 hover:text-white hover:bg-white/10 transition"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                     <div className="font-semibold text-white">{e.summary || "Event"}</div>
                     <div className="mt-2 text-sm text-slate-200/66">{formatEventTime(e)}</div>
                     {e.location ? <div className="mt-1 text-xs text-slate-300/55">{e.location}</div> : null}

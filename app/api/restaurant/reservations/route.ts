@@ -180,3 +180,38 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
+
+// DELETE: permanently remove a reservation (client can only delete their own)
+export async function DELETE(req: NextRequest) {
+  try {
+    const supabase = await createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const { data: clientRow } = await supabase
+      .from('clients')
+      .select('id')
+      .eq('owner_email', user.email)
+      .limit(1)
+      .maybeSingle();
+    if (!clientRow) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+
+    // accept id from JSON body or ?id= query param
+    let id: string | null = req.nextUrl.searchParams.get('id');
+    if (!id) {
+      try { id = (await req.json())?.id ?? null; } catch { /* no body */ }
+    }
+    if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
+
+    const { error } = await supabase
+      .from('restaurant_reservations')
+      .delete()
+      .eq('id', id)
+      .eq('client_id', clientRow.id); // hard scope to this client
+    if (error) throw error;
+
+    return NextResponse.json({ ok: true });
+  } catch (e: any) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
+}
