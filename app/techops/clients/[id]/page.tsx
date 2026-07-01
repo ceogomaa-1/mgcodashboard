@@ -174,6 +174,27 @@ export default function TechOpsClientDetails() {
   const [regenningToken, setRegenningToken] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  // Support login link (test/support as this client, no email needed)
+  const [generatingLoginLink, setGeneratingLoginLink] = useState(false);
+  const [loginLinkMsg, setLoginLinkMsg] = useState<string | null>(null);
+
+  const generateLoginLink = async () => {
+    setGeneratingLoginLink(true);
+    setLoginLinkMsg(null);
+    try {
+      const res = await fetch(`/api/techops/clients/${clientId}/login-link`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Failed to generate login link.');
+      window.open(json.link, '_blank', 'noopener,noreferrer');
+      setLoginLinkMsg('Opened in a new tab — valid 24h, one-time use.');
+    } catch (err: any) {
+      setLoginLinkMsg(err.message || 'Failed to generate login link.');
+    } finally {
+      setGeneratingLoginLink(false);
+      setTimeout(() => setLoginLinkMsg(null), 5000);
+    }
+  };
+
   // ElevenLabs voice agent assignment
   const [showElevenAssign, setShowElevenAssign] = useState(false);
   const [elevenAgents, setElevenAgents] = useState<ElevenLabsAgent[]>([]);
@@ -569,12 +590,24 @@ export default function TechOpsClientDetails() {
             </div>
           </div>
 
-          <Link href={`/techops/clients/${client.id}/edit`}>
-            <Button className="bg-emerald-500 hover:bg-emerald-600 text-white">
-              <Settings className="w-4 h-4 mr-2" />
-              Edit Client
+          <div className="flex items-center gap-3">
+            {loginLinkMsg ? <span className="text-xs text-gray-400">{loginLinkMsg}</span> : null}
+            <Button
+              variant="outline"
+              disabled={generatingLoginLink}
+              onClick={generateLoginLink}
+              className="border-white/15 bg-transparent text-white hover:bg-white/10"
+            >
+              <KeyRound className="w-4 h-4 mr-2" />
+              {generatingLoginLink ? 'Generating...' : 'Support Login Link'}
             </Button>
-          </Link>
+            <Link href={`/techops/clients/${client.id}/edit`}>
+              <Button className="bg-emerald-500 hover:bg-emerald-600 text-white">
+                <Settings className="w-4 h-4 mr-2" />
+                Edit Client
+              </Button>
+            </Link>
+          </div>
         </div>
       </div>
 
