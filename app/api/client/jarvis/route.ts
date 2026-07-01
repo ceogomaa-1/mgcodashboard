@@ -332,7 +332,7 @@ export async function POST(req: Request) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: process.env.XAI_JARVIS_MODEL || "grok-4",
+      model: process.env.XAI_JARVIS_MODEL || "grok-4.3",
       input,
       tools: attachments.some((attachment) => attachment.kind === "file")
         ? [{ type: "code_interpreter" }]
@@ -356,7 +356,7 @@ export async function POST(req: Request) {
       ok: true,
       reply,
       automation,
-      model: process.env.XAI_JARVIS_MODEL || "grok-4",
+      model: process.env.XAI_JARVIS_MODEL || "grok-4.3",
     },
     { status: 200 }
   );

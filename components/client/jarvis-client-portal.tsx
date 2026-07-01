@@ -1,15 +1,14 @@
 "use client";
 
 import { FormEvent, useMemo, useRef, useState } from "react";
+import NextImage from "next/image";
 import {
-  Bot,
   CheckCircle2,
   FileText,
   Image as ImageIcon,
   Loader2,
   Paperclip,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -153,7 +152,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
         )}
         aria-label="Open Jarvis client portal"
       >
-        <Bot className="h-6 w-6 text-cyan-200" />
+        <NextImage src="/jarvis-logo.png" alt="Jarvis" width={28} height={28} className="h-7 w-7" />
       </button>
 
       {open ? (
@@ -162,7 +161,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
             <div className="flex items-start justify-between gap-4 border-b border-white/10 px-4 py-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-cyan-400/12 text-cyan-200">
-                  <Sparkles className="h-5 w-5" />
+                  <NextImage src="/jarvis-logo.png" alt="Jarvis" width={22} height={22} className="h-[22px] w-[22px]" />
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-white">Jarvis Client Portal</div>
