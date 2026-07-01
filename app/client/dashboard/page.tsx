@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { JarvisClientPortal } from "@/components/client/jarvis-client-portal";
 import {
   ClientHero,
   ClientPanel,
@@ -1240,6 +1241,19 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
         </>
+      ) : null}
+      {client ? (
+        <JarvisClientPortal
+          client={{
+            id: client.id,
+            businessName: client.business_name,
+            industry: client.industry,
+            status: client.status,
+          }}
+          integration={{
+            restaurantMenuUrl: integration?.restaurant_menu_url,
+          }}
+        />
       ) : null}
     </ClientShell>
   );

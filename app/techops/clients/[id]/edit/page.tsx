@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, Building2, AlertCircle, Loader2, Link2 } from 'lucide-react';
+import { ArrowLeft, Building2, AlertCircle, Loader2, Link2, Github, Rocket } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 
@@ -62,6 +62,18 @@ export default function EditClient() {
     restaurant_menu_url: '',
   });
 
+  const [websiteConnection, setWebsiteConnection] = useState({
+    github_repo: '',
+    github_branch: 'main',
+    vercel_project_id: '',
+    vercel_team_id: '',
+    notes: '',
+    is_enabled: true,
+  });
+  const [connectionExists, setConnectionExists] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
+  const [savingConnection, setSavingConnection] = useState(false);
+
   useEffect(() => {
     const fetchClient = async () => {
       try {
@@ -84,6 +96,24 @@ export default function EditClient() {
           status: data.status || 'ONBOARDING',
           restaurant_menu_url: intData?.restaurant_menu_url || '',
         });
+
+        try {
+          const res = await fetch(`/api/techops/clients/${clientId}/website-connection`);
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json.connection) {
+            setConnectionExists(true);
+            setWebsiteConnection({
+              github_repo: json.connection.github_repo || '',
+              github_branch: json.connection.github_branch || 'main',
+              vercel_project_id: json.connection.vercel_project_id || '',
+              vercel_team_id: json.connection.vercel_team_id || '',
+              notes: json.connection.notes || '',
+              is_enabled: json.connection.is_enabled !== false,
+            });
+          }
+        } catch (connErr) {
+          console.error('Error fetching website connection:', connErr);
+        }
       } catch (err: any) {
         console.error('Error fetching client:', err);
         setError('Failed to load client data');
@@ -94,6 +124,41 @@ export default function EditClient() {
 
     fetchClient();
   }, [clientId]);
+
+  const handleConnectionChange = (field: string, value: string | boolean) => {
+    setWebsiteConnection((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const saveWebsiteConnection = async () => {
+    setSavingConnection(true);
+    setConnectionError('');
+
+    try {
+      if (!websiteConnection.github_repo.trim() && !websiteConnection.vercel_project_id.trim()) {
+        if (connectionExists) {
+          const res = await fetch(`/api/techops/clients/${clientId}/website-connection`, { method: 'DELETE' });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json.error || 'Failed to disconnect website.');
+          setConnectionExists(false);
+        }
+        return;
+      }
+
+      const res = await fetch(`/api/techops/clients/${clientId}/website-connection`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(websiteConnection),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Failed to save website connection.');
+      setConnectionExists(true);
+    } catch (err: any) {
+      console.error('Error saving website connection:', err);
+      setConnectionError(err.message || 'Failed to save website connection.');
+    } finally {
+      setSavingConnection(false);
+    }
+  };
 
   const handleChange = (field: string, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -130,6 +195,10 @@ export default function EditClient() {
         .from('integrations')
         .update({ restaurant_menu_url: isRestaurant ? formData.restaurant_menu_url : null })
         .eq('client_id', clientId);
+
+      if (isRestaurant) {
+        await saveWebsiteConnection();
+      }
 
       router.push(`/techops/clients/${clientId}`);
     } catch (err: any) {
@@ -273,6 +342,129 @@ export default function EditClient() {
                   <p className="text-xs text-slate-500">
                     The client will see a button on their dashboard that opens this link
                   </p>
+                </div>
+              )}
+
+              {/* Jarvis Website Connection — shown only for Restaurant industry */}
+              {isRestaurant && (
+                <div className="space-y-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
+                  <div className="flex items-center gap-2 text-white">
+                    <Github className="w-4 h-4" />
+                    <span className="font-medium">Jarvis Website Connection</span>
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Connects this client&apos;s live website repo so Jarvis can commit menu/price/photo changes
+                    requested in the client portal. Repo must live under the mgco-business GitHub org.
+                  </p>
+
+                  {connectionError && (
+                    <p className="text-xs text-red-400">{connectionError}</p>
+                  )}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="github_repo" className="text-white">
+                      GitHub Repo
+                    </Label>
+                    <Input
+                      id="github_repo"
+                      value={websiteConnection.github_repo}
+                      onChange={(e) => handleConnectionChange('github_repo', e.target.value)}
+                      placeholder="mgco-business/client-restaurant-site"
+                      className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="github_branch" className="text-white">
+                        Deploy Branch
+                      </Label>
+                      <Input
+                        id="github_branch"
+                        value={websiteConnection.github_branch}
+                        onChange={(e) => handleConnectionChange('github_branch', e.target.value)}
+                        placeholder="main"
+                        className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="vercel_project_id" className="text-white flex items-center gap-1.5">
+                        <Rocket className="w-3.5 h-3.5" />
+                        Vercel Project ID
+                      </Label>
+                      <Input
+                        id="vercel_project_id"
+                        value={websiteConnection.vercel_project_id}
+                        onChange={(e) => handleConnectionChange('vercel_project_id', e.target.value)}
+                        placeholder="prj_..."
+                        className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="vercel_team_id" className="text-white">
+                      Vercel Team ID (optional)
+                    </Label>
+                    <Input
+                      id="vercel_team_id"
+                      value={websiteConnection.vercel_team_id}
+                      onChange={(e) => handleConnectionChange('vercel_team_id', e.target.value)}
+                      placeholder="team_..."
+                      className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="connection_notes" className="text-white">
+                      Notes
+                    </Label>
+                    <Input
+                      id="connection_notes"
+                      value={websiteConnection.notes}
+                      onChange={(e) => handleConnectionChange('notes', e.target.value)}
+                      placeholder="e.g. menu data lives in data/menu.json"
+                      className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-md border border-slate-700 px-3 py-2">
+                    <div>
+                      <p className="text-sm text-white">Automation Enabled</p>
+                      <p className="text-xs text-slate-500">Turn off to pause Jarvis automation for this client only</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={websiteConnection.is_enabled ? 'default' : 'outline'}
+                      className={websiteConnection.is_enabled ? 'bg-emerald-600 hover:bg-emerald-700' : 'border-slate-600 text-slate-300'}
+                      onClick={() => handleConnectionChange('is_enabled', !websiteConnection.is_enabled)}
+                    >
+                      {websiteConnection.is_enabled ? 'Enabled' : 'Disabled'}
+                    </Button>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-slate-500">
+                      {connectionExists ? 'Connected — saved with the form below.' : 'Not connected yet.'}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={savingConnection}
+                      onClick={saveWebsiteConnection}
+                      className="border-slate-600 text-slate-300 hover:text-white hover:bg-slate-700"
+                    >
+                      {savingConnection ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                          Saving...
+                        </>
+                      ) : (
+                        'Save Connection Now'
+                      )}
+                    </Button>
+                  </div>
                 </div>
               )}
 
