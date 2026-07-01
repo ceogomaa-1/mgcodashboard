@@ -131,6 +131,39 @@ export async function getTree(repo: string, ref: string): Promise<GithubTreeEntr
   return json.tree || [];
 }
 
+export type GithubRepoSummary = {
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  updatedAt: string;
+};
+
+/** Lists every repo visible to GITHUB_TOKEN under the configured account (org or user). */
+export async function listRepos(): Promise<GithubRepoSummary[]> {
+  const account = process.env.GITHUB_ORG || "";
+  if (!account) throw new Error("Missing GITHUB_ORG.");
+
+  async function fetchList(kind: "orgs" | "users") {
+    const res = await githubFetch(`/${kind}/${encodeURIComponent(account)}/repos?per_page=100&sort=updated`);
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as unknown;
+    return Array.isArray(json) ? json : null;
+  }
+
+  const list = (await fetchList("orgs")) || (await fetchList("users"));
+  if (!list) throw new Error(`Could not list repos for account "${account}".`);
+
+  return list.map((repo) => {
+    const r = repo as Record<string, unknown>;
+    return {
+      fullName: String(r.full_name || ""),
+      defaultBranch: String(r.default_branch || "main"),
+      private: Boolean(r.private),
+      updatedAt: String(r.updated_at || ""),
+    };
+  });
+}
+
 export async function getCommit(repo: string, sha: string): Promise<{ sha: string; htmlUrl: string; message: string }> {
   const res = await githubFetch(`/repos/${repo}/commits/${encodeURIComponent(sha)}`);
   const json = (await res.json().catch(() => ({}))) as {

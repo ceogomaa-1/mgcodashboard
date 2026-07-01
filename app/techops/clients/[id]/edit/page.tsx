@@ -74,6 +74,14 @@ export default function EditClient() {
   const [connectionError, setConnectionError] = useState('');
   const [savingConnection, setSavingConnection] = useState(false);
 
+  const [githubRepos, setGithubRepos] = useState<
+    { fullName: string; defaultBranch: string }[]
+  >([]);
+  const [vercelProjects, setVercelProjects] = useState<
+    { id: string; name: string; accountId: string; repo: string | null }[]
+  >([]);
+  const [repoListError, setRepoListError] = useState('');
+
   useEffect(() => {
     const fetchClient = async () => {
       try {
@@ -114,6 +122,23 @@ export default function EditClient() {
         } catch (connErr) {
           console.error('Error fetching website connection:', connErr);
         }
+
+        try {
+          const [repoRes, projectRes] = await Promise.all([
+            fetch('/api/techops/github/repos'),
+            fetch('/api/techops/vercel/projects'),
+          ]);
+          const repoJson = await repoRes.json().catch(() => ({}));
+          const projectJson = await projectRes.json().catch(() => ({}));
+          if (repoRes.ok) setGithubRepos(repoJson.repos || []);
+          if (projectRes.ok) setVercelProjects(projectJson.projects || []);
+          if (!repoRes.ok || !projectRes.ok) {
+            setRepoListError(repoJson.error || projectJson.error || 'Could not load repos/projects — type values manually below.');
+          }
+        } catch (listErr) {
+          console.error('Error fetching repos/projects:', listErr);
+          setRepoListError('Could not load repos/projects — type values manually below.');
+        }
       } catch (err: any) {
         console.error('Error fetching client:', err);
         setError('Failed to load client data');
@@ -127,6 +152,18 @@ export default function EditClient() {
 
   const handleConnectionChange = (field: string, value: string | boolean) => {
     setWebsiteConnection((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleRepoSelect = (fullName: string) => {
+    const repo = githubRepos.find((r) => r.fullName === fullName);
+    const matchingProject = vercelProjects.find((p) => p.repo === fullName);
+    setWebsiteConnection((prev) => ({
+      ...prev,
+      github_repo: fullName,
+      github_branch: repo?.defaultBranch || prev.github_branch,
+      vercel_project_id: matchingProject?.id || prev.vercel_project_id,
+      vercel_team_id: matchingProject?.accountId || prev.vercel_team_id,
+    }));
   };
 
   const saveWebsiteConnection = async () => {
@@ -196,9 +233,7 @@ export default function EditClient() {
         .update({ restaurant_menu_url: isRestaurant ? formData.restaurant_menu_url : null })
         .eq('client_id', clientId);
 
-      if (isRestaurant) {
-        await saveWebsiteConnection();
-      }
+      await saveWebsiteConnection();
 
       router.push(`/techops/clients/${clientId}`);
     } catch (err: any) {
@@ -345,33 +380,55 @@ export default function EditClient() {
                 </div>
               )}
 
-              {/* Jarvis Website Connection — shown only for Restaurant industry */}
-              {isRestaurant && (
-                <div className="space-y-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
+              {/* Jarvis Website Connection — available for every industry */}
+              <div className="space-y-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                   <div className="flex items-center gap-2 text-white">
                     <Github className="w-4 h-4" />
                     <span className="font-medium">Jarvis Website Connection</span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    Connects this client&apos;s live website repo so Jarvis can commit menu/price/photo changes
-                    requested in the client portal. Repo must live under the mgco-business GitHub org.
+                    Connects this client&apos;s live website repo so Jarvis can make requested website changes
+                    (copy, pricing, images, etc.) directly from the client portal. Pick from repos/projects already
+                    in the mgco-business account — new ones show up here automatically.
                   </p>
 
                   {connectionError && (
                     <p className="text-xs text-red-400">{connectionError}</p>
+                  )}
+                  {repoListError && (
+                    <p className="text-xs text-amber-400">{repoListError}</p>
                   )}
 
                   <div className="space-y-2">
                     <Label htmlFor="github_repo" className="text-white">
                       GitHub Repo
                     </Label>
-                    <Input
-                      id="github_repo"
-                      value={websiteConnection.github_repo}
-                      onChange={(e) => handleConnectionChange('github_repo', e.target.value)}
-                      placeholder="mgco-business/client-restaurant-site"
-                      className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
-                    />
+                    {githubRepos.length > 0 ? (
+                      <Select value={websiteConnection.github_repo} onValueChange={handleRepoSelect}>
+                        <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                          <SelectValue placeholder="Select a repo..." />
+                        </SelectTrigger>
+                        <SelectContent className="bg-slate-700 border-slate-600">
+                          {githubRepos.map((repo) => (
+                            <SelectItem
+                              key={repo.fullName}
+                              value={repo.fullName}
+                              className="text-white hover:bg-slate-600"
+                            >
+                              {repo.fullName}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        id="github_repo"
+                        value={websiteConnection.github_repo}
+                        onChange={(e) => handleConnectionChange('github_repo', e.target.value)}
+                        placeholder="mgco-business/client-site"
+                        className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                      />
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -390,21 +447,50 @@ export default function EditClient() {
                     <div className="space-y-2">
                       <Label htmlFor="vercel_project_id" className="text-white flex items-center gap-1.5">
                         <Rocket className="w-3.5 h-3.5" />
-                        Vercel Project ID
+                        Vercel Project
                       </Label>
-                      <Input
-                        id="vercel_project_id"
-                        value={websiteConnection.vercel_project_id}
-                        onChange={(e) => handleConnectionChange('vercel_project_id', e.target.value)}
-                        placeholder="prj_..."
-                        className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
-                      />
+                      {vercelProjects.length > 0 ? (
+                        <Select
+                          value={websiteConnection.vercel_project_id}
+                          onValueChange={(value) => {
+                            const project = vercelProjects.find((p) => p.id === value);
+                            setWebsiteConnection((prev) => ({
+                              ...prev,
+                              vercel_project_id: value,
+                              vercel_team_id: project?.accountId || prev.vercel_team_id,
+                            }));
+                          }}
+                        >
+                          <SelectTrigger className="bg-slate-700 border-slate-600 text-white">
+                            <SelectValue placeholder="Select a project..." />
+                          </SelectTrigger>
+                          <SelectContent className="bg-slate-700 border-slate-600">
+                            {vercelProjects.map((project) => (
+                              <SelectItem
+                                key={project.id}
+                                value={project.id}
+                                className="text-white hover:bg-slate-600"
+                              >
+                                {project.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          id="vercel_project_id"
+                          value={websiteConnection.vercel_project_id}
+                          onChange={(e) => handleConnectionChange('vercel_project_id', e.target.value)}
+                          placeholder="prj_..."
+                          className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
+                        />
+                      )}
                     </div>
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="vercel_team_id" className="text-white">
-                      Vercel Team ID (optional)
+                      Vercel Team ID (auto-filled from project selection)
                     </Label>
                     <Input
                       id="vercel_team_id"
@@ -465,8 +551,7 @@ export default function EditClient() {
                       )}
                     </Button>
                   </div>
-                </div>
-              )}
+              </div>
 
               {/* Owner Email */}
               <div className="space-y-2">

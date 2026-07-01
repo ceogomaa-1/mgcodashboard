@@ -15,10 +15,41 @@ export type VercelPollResult =
   | { status: "ERROR" | "CANCELED"; deploymentId?: string }
   | { status: "TIMEOUT" };
 
+export type VercelProjectSummary = {
+  id: string;
+  name: string;
+  accountId: string;
+  repo: string | null;
+};
+
 function getToken() {
   const token = process.env.VERCEL_API_TOKEN;
   if (!token) throw new Error("Missing VERCEL_API_TOKEN.");
   return token;
+}
+
+/** Lists every project visible to VERCEL_API_TOKEN, with its linked GitHub repo (if any). */
+export async function listProjects(): Promise<VercelProjectSummary[]> {
+  const search = new URLSearchParams({ limit: "100" });
+  if (process.env.VERCEL_TEAM_ID) search.set("teamId", process.env.VERCEL_TEAM_ID);
+
+  const res = await fetch(`${VERCEL_API_BASE}/v9/projects?${search.toString()}`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+    cache: "no-store",
+  });
+
+  const json = (await res.json().catch(() => ({}))) as {
+    projects?: Array<{ id?: string; name?: string; accountId?: string; link?: { org?: string; repo?: string } }>;
+    error?: { message?: string };
+  };
+  if (!res.ok) throw new Error(json.error?.message || `Vercel project listing failed (${res.status})`);
+
+  return (json.projects || []).map((p) => ({
+    id: p.id || "",
+    name: p.name || "",
+    accountId: p.accountId || "",
+    repo: p.link?.org && p.link?.repo ? `${p.link.org}/${p.link.repo}` : null,
+  }));
 }
 
 /** Looks up the most recent deployment for a project matching a given commit sha. */
