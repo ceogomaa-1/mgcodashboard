@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { FieldAccessCard } from '@/components/field/FieldAccessCard';
 
 import {
   ArrowLeft,
@@ -878,6 +879,13 @@ export default function TechOpsClientDetails() {
             </Card>
           </div>
         </div>
+
+        {/* ── MG&CO Field access (Trades & Contractors) ── */}
+        {(() => {
+          const ind = (client.industry || '').toLowerCase();
+          const isContractor = ind.includes('contract') || ind.includes('trades');
+          return isContractor ? <FieldAccessCard clientId={client.id} /> : null;
+        })()}
 
         {/* ── Smart Menu Tracking (beacon) ── */}
         <Card className="border-white/5 bg-white/[0.02]">

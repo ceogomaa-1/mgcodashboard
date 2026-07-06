@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { OpenFieldButton } from "@/components/field/OpenFieldButton";
 import {
   ClientHero,
   ClientPanel,
@@ -242,6 +243,7 @@ export default function ContractorDashboard() {
         <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/portfolio")}>
           <Images className="h-4 w-4" /> Portfolio
         </Button>
+        <OpenFieldButton />
         <Button className={clientButtonClass()} onClick={loadData}>
           <RefreshCw className="h-4 w-4" /> Refresh
         </Button>
