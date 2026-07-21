@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { isCrmEmailAllowed } from '@/lib/crm/access'
 import { Resend } from 'resend'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
@@ -152,6 +153,8 @@ export async function GET(req: Request) {
         const dest =
           role === 'TECHOPS'
             ? `/techops/login?error=${encodeURIComponent(error.message)}`
+            : role === 'CRM'
+            ? `/crm/login?error=${encodeURIComponent(error.message)}`
             : `/client/login?error=${encodeURIComponent(
                 isOtpError
                   ? 'Your sign-in link has expired or is invalid. Please request a new one.'
@@ -164,7 +167,8 @@ export async function GET(req: Request) {
     const { data } = await supabase.auth.getSession()
     if (!data?.session) {
       await supabase.auth.signOut()
-      const dest = role === 'TECHOPS' ? '/techops/login' : '/client/login'
+      const dest =
+        role === 'TECHOPS' ? '/techops/login' : role === 'CRM' ? '/crm/login' : '/client/login'
       return NextResponse.redirect(new URL(dest, url.origin))
     }
 
@@ -213,6 +217,20 @@ export async function GET(req: Request) {
       }).catch(() => { /* never block auth for email failure */ })
 
       return NextResponse.redirect(new URL(techopsRedirect, url.origin))
+    }
+
+    // ── Team CRM access — @mgcotechnologies.com or an approved team email ──
+    if (role === 'CRM') {
+      if (!isCrmEmailAllowed(userEmail)) {
+        await supabase.auth.signOut()
+        return NextResponse.redirect(
+          new URL(
+            `/crm/login?error=${encodeURIComponent('Access restricted to mgcotechnologies.com accounts and approved team emails')}`,
+            url.origin
+          )
+        )
+      }
+      return NextResponse.redirect(new URL(next || '/crm', url.origin))
     }
 
     if (role === 'CLIENT') return NextResponse.redirect(new URL(clientRedirect, url.origin))

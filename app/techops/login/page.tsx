@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Shield, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Shield, AlertCircle, ArrowLeft, Database } from 'lucide-react';
 import Link from 'next/link';
 
 const TECHOPS_PASSCODE = 'mgco101';
@@ -130,6 +130,26 @@ export default function TechOpsLogin() {
                 Continue
               </Button>
             </form>
+
+            <div className="my-4 flex items-center gap-3">
+              <div className="h-px flex-1 bg-slate-700" />
+              <span className="text-xs text-slate-500 uppercase tracking-widest">or</span>
+              <div className="h-px flex-1 bg-slate-700" />
+            </div>
+
+            <Button
+              asChild
+              variant="outline"
+              className="w-full border-slate-600 bg-slate-700/40 text-white hover:bg-slate-700 hover:text-white"
+            >
+              <Link href="/crm/login" className="flex items-center justify-center gap-2">
+                <Database className="w-4 h-4 text-emerald-400" />
+                Access CRM
+              </Link>
+            </Button>
+            <p className="text-xs text-slate-500 text-center mt-3">
+              Team CRM — sign in with Microsoft or Google
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -177,6 +197,26 @@ export default function TechOpsLogin() {
 
           <p className="text-xs text-slate-500 text-center mt-4">
             Only @mgcotechnologies.com accounts are permitted
+          </p>
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-700" />
+            <span className="text-xs text-slate-500 uppercase tracking-widest">or</span>
+            <div className="h-px flex-1 bg-slate-700" />
+          </div>
+
+          <Button
+            asChild
+            variant="outline"
+            className="w-full border-slate-600 bg-slate-700/40 text-white hover:bg-slate-700 hover:text-white"
+          >
+            <Link href="/crm/login" className="flex items-center justify-center gap-2">
+              <Database className="w-4 h-4 text-emerald-400" />
+              Access CRM
+            </Link>
+          </Button>
+          <p className="text-xs text-slate-500 text-center mt-3">
+            Team CRM — sign in with Microsoft or Google
           </p>
         </CardContent>
       </Card>
