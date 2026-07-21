@@ -71,8 +71,8 @@ export default function CrmPage() {
           <Database className="w-10 h-10 mx-auto mb-4 text-slate-600" />
           <p className="text-white text-lg font-semibold mb-2">Access denied</p>
           <p className="text-sm mb-6">
-            This account isn&apos;t approved for the team CRM. Sign in with your
-            @mgcotechnologies.com account, or ask your admin to approve your email.
+            Microsoft accounts must be @mgcotechnologies.com. Sign in with your
+            work account, or use Sign in with Google instead.
           </p>
           <button
             onClick={handleSignOut}

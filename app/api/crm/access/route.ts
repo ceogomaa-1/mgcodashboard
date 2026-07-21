@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { getCrmEmbedUrl, isCrmEmailAllowed } from '@/lib/crm/access'
+import { getCrmEmbedUrl, isCrmUserAllowed } from '@/lib/crm/access'
 
 // Session-gated resolver for the /crm page: only a signed-in, allowed user
 // ever receives the CRM embed URL.
@@ -14,7 +14,7 @@ export async function GET() {
     }
 
     const email = data.session.user.email || ''
-    if (!isCrmEmailAllowed(email)) {
+    if (!isCrmUserAllowed(data.session.user)) {
       return NextResponse.json({ allowed: false, reason: 'forbidden' }, { status: 403 })
     }
 

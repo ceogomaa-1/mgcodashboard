@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { isCrmEmailAllowed } from '@/lib/crm/access'
+import { isCrmUserAllowed } from '@/lib/crm/access'
 import { Resend } from 'resend'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
@@ -219,13 +219,14 @@ export async function GET(req: Request) {
       return NextResponse.redirect(new URL(techopsRedirect, url.origin))
     }
 
-    // ── Team CRM access — @mgcotechnologies.com or an approved team email ──
+    // ── Team CRM access — Google sign-in is open; Microsoft is restricted to
+    // @mgcotechnologies.com (+ CRM_ALLOWED_EMAILS) ──
     if (role === 'CRM') {
-      if (!isCrmEmailAllowed(userEmail)) {
+      if (!isCrmUserAllowed(data.session.user)) {
         await supabase.auth.signOut()
         return NextResponse.redirect(
           new URL(
-            `/crm/login?error=${encodeURIComponent('Access restricted to mgcotechnologies.com accounts and approved team emails')}`,
+            `/crm/login?error=${encodeURIComponent('Microsoft sign-in is restricted to mgcotechnologies.com accounts — use Sign in with Google instead')}`,
             url.origin
           )
         )

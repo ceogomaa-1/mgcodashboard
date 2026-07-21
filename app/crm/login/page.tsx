@@ -121,7 +121,7 @@ export default function CrmLogin() {
           </div>
 
           <p className="text-xs text-slate-500 text-center mt-4">
-            @mgcotechnologies.com accounts and approved team emails only
+            Microsoft: @mgcotechnologies.com accounts only &middot; Google: any account
           </p>
         </CardContent>
       </Card>
