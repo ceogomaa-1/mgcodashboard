@@ -380,14 +380,14 @@ export default function EditClient() {
                 </div>
               )}
 
-              {/* Jarvis Website Connection — available for every industry */}
+              {/* Rue Website Connection — available for every industry */}
               <div className="space-y-4 rounded-lg border border-slate-600 bg-slate-900/40 p-4">
                   <div className="flex items-center gap-2 text-white">
                     <Github className="w-4 h-4" />
-                    <span className="font-medium">Jarvis Website Connection</span>
+                    <span className="font-medium">Rue Website Connection</span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    Connects this client&apos;s live website repo so Jarvis can make requested website changes
+                    Connects this client&apos;s live website repo so Rue can make requested website changes
                     (copy, pricing, images, etc.) directly from the client portal. Pick from repos/projects already
                     in the mgco-business account — new ones show up here automatically.
                   </p>
@@ -517,7 +517,7 @@ export default function EditClient() {
                   <div className="flex items-center justify-between rounded-md border border-slate-700 px-3 py-2">
                     <div>
                       <p className="text-sm text-white">Automation Enabled</p>
-                      <p className="text-xs text-slate-500">Turn off to pause Jarvis automation for this client only</p>
+                      <p className="text-xs text-slate-500">Turn off to pause Rue automation for this client only</p>
                     </div>
                     <Button
                       type="button"

@@ -1,5 +1,5 @@
 // lib/jarvis/agent.ts
-// The Jarvis coding agent: a tool-calling loop against xAI's agentic coding model,
+// The Rue coding agent: a tool-calling loop against xAI's agentic coding model,
 // with tools backed directly by the GitHub REST API (no clone, no disk). This is
 // the piece that actually turns a client's plain-English request into a real commit.
 
@@ -162,7 +162,7 @@ function buildSystemPrompt(input: RunCodingAgentInput) {
     : "(no attachments)";
 
   return [
-    "You are Jarvis's coding agent. You have direct write access to a client's live production website repository.",
+    "You are Rue's coding agent. You have direct write access to a client's live production website repository.",
     "There is no human review before your commits deploy — be precise, minimal, and conservative.",
     "",
     "Rules:",
@@ -268,7 +268,7 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
     const existing = await getFile(repo, args.path, branch);
     const commit = await putFile(repo, args.path, {
       contentBase64: toBase64(args.content),
-      message: `${args.message}\n\nRequested via Jarvis: "${input.clientMessage.slice(0, 200)}"`,
+      message: `${args.message}\n\nRequested via Rue: "${input.clientMessage.slice(0, 200)}"`,
       branch,
       sha: existing?.sha,
     });
@@ -300,7 +300,7 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
     const existing = await getFile(repo, args.path, branch);
     const commit = await putFile(repo, args.path, {
       contentBase64: resolved.contentBase64,
-      message: `${args.message}\n\nRequested via Jarvis: "${input.clientMessage.slice(0, 200)}"`,
+      message: `${args.message}\n\nRequested via Rue: "${input.clientMessage.slice(0, 200)}"`,
       branch,
       sha: existing?.sha,
     });
@@ -361,7 +361,7 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
       }
 
       if (call.function.name === "cannot_complete") {
-        throw new AgentCannotCompleteError(String(args.reason || "Jarvis could not complete this request."));
+        throw new AgentCannotCompleteError(String(args.reason || "Rue could not complete this request."));
       }
 
       let result: unknown;

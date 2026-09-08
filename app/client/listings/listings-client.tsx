@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { ClientPanel, ClientReveal, ClientShell, clientButtonClass, clientInputClass } from "@/components/client/client-theme";
@@ -310,27 +309,23 @@ export default function ListingsClient({ client }: ListingsClientProps) {
 
   return (
     <ClientShell>
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="client-page-body">
         <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Real Estate Listings</h1>
+            <h1 className="client-page-title">Real Estate Listings</h1>
             <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "—"}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Link href="/client/dashboard">
-              <Button className={clientButtonClass()}>Back to Dashboard</Button>
-            </Link>
           </div>
         </div>
         </ClientReveal>
 
-        <div className="mt-8 grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <ClientPanel className="lg:col-span-2 p-6">
-            <div className="text-lg font-semibold">Upload New Listing</div>
+        <div className="space-y-6">
+          <details className="client-panel client-listing-upload"><summary>Upload new listing</summary><div>
             <div className="mt-1 text-sm text-slate-300/62">MLS file (PDF or CSV) + property photos</div>
 
             <form className="mt-6 space-y-4" onSubmit={onSubmit}>
@@ -381,9 +376,9 @@ export default function ListingsClient({ client }: ListingsClientProps) {
                 {submitting ? "Uploading..." : "Submit"}
               </Button>
             </form>
-          </ClientPanel>
+          </div></details>
 
-          <ClientPanel className="lg:col-span-3 p-6">
+          <ClientPanel className="p-6">
             <div className="flex items-start justify-between gap-3 flex-wrap">
               <div>
                 <div className="text-lg font-semibold">Previous Uploads</div>

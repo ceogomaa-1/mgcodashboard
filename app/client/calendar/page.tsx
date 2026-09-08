@@ -11,7 +11,6 @@ import { ClientPanel, ClientReveal, ClientShell, clientButtonClass } from '@/com
 import {
   Calendar,
   CheckCircle,
-  LogOut,
   Loader2,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +26,8 @@ interface CalendarEvent {
 }
 
 // Supabase can return related rows as an array; normalize to a single object.
-function normalizeIntegrations(clientRow: any) {
+type CalendarClient = { id: string; business_name: string | null; integrations: { google_calendar_connected?: boolean | null } | null };
+function normalizeIntegrations(clientRow: Omit<CalendarClient, "integrations"> & { integrations: CalendarClient["integrations"] | NonNullable<CalendarClient["integrations"]>[] }) {
   const raw = clientRow?.integrations;
   const normalized = Array.isArray(raw) ? raw[0] : raw;
   return { ...clientRow, integrations: normalized || null };
@@ -35,8 +35,7 @@ function normalizeIntegrations(clientRow: any) {
 
 export default function ClientCalendarPage() {
   const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState<any>(null);
-  const [client, setClient] = useState<any>(null);
+  const [client, setClient] = useState<CalendarClient | null>(null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [currentWeek, setCurrentWeek] = useState(new Date());
   const [refreshing, setRefreshing] = useState(false);
@@ -84,7 +83,6 @@ export default function ClientCalendarPage() {
         return;
       }
 
-      setUser(user);
 
       const clientData = await fetchClientData(user.email);
       if (!clientData) {
@@ -159,7 +157,7 @@ export default function ClientCalendarPage() {
 
   if (loading) {
     return (
-      <ClientShell contentClassName="flex min-h-screen items-center justify-center">
+      <ClientShell>
         <Loader2 className="h-8 w-8 animate-spin text-white/80" />
       </ClientShell>
     );
@@ -174,7 +172,7 @@ export default function ClientCalendarPage() {
   return (
     <ClientShell>
       <ClientReveal>
-        <div className="sticky top-0 z-50">
+        <div className="relative">
           <ClientPanel className="px-6 py-4">
             <div className="flex items-center justify-between gap-4">
               <div>
@@ -182,7 +180,7 @@ export default function ClientCalendarPage() {
                 <p className="text-sm text-slate-300/58">{client?.business_name}</p>
               </div>
               <div className="flex items-center gap-2">
-                <Link href="/client/dashboard">
+                <Link href="/client/dashboard#calendar">
                   <Button className={clientButtonClass()}>
                     Back
                   </Button>
@@ -201,12 +199,7 @@ export default function ClientCalendarPage() {
                   Refresh
                 </Button>
 
-                <form action="/auth/signout" method="post">
-                  <Button className={clientButtonClass("ghost")}>
-                    <LogOut className="w-4 h-4 mr-2" />
-                    Logout
-                  </Button>
-                </form>
+
               </div>
             </div>
           </ClientPanel>
@@ -275,8 +268,8 @@ export default function ClientCalendarPage() {
                   </Button>
                 </div>
 
-                <div className="overflow-hidden rounded-[1.6rem] border border-white/10 bg-black/20">
-                  <div className="grid grid-cols-8 border-b border-white/10 bg-white/[0.04]">
+                <div className="overflow-x-auto rounded-[1.6rem] border border-white/10 bg-white/[0.02]">
+                  <div className="grid min-w-[640px] grid-cols-8 border-b border-white/10 bg-white/[0.04]">
                     <div className="p-2 text-center text-[10px] text-gray-500 font-medium border-r border-white/5">
                       Time
                     </div>
@@ -295,7 +288,7 @@ export default function ClientCalendarPage() {
 
                   <div className="max-h-[520px] overflow-y-auto">
                     {hours.map(hour => (
-                      <div key={hour} className="grid grid-cols-8 border-b border-white/5 min-h-[44px]">
+                      <div key={hour} className="grid min-w-[640px] grid-cols-8 border-b border-white/5 min-h-[44px]">
                         <div className="p-1 text-center text-[9px] text-gray-500 border-r border-white/5 flex items-center justify-center">
                           {formatTime(hour)}
                         </div>

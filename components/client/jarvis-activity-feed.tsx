@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Clock, GitCommit, Loader2, Rocket, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type JarvisRequest = {
+type RueRequest = {
   id: string;
   user_message: string;
   status: "queued" | "working" | "committed" | "deployed" | "failed";
@@ -20,7 +20,7 @@ type JarvisRequest = {
 
 const POLL_MS = 6000;
 
-const STATUS_META: Record<JarvisRequest["status"], { label: string; className: string; icon: typeof Clock }> = {
+const STATUS_META: Record<RueRequest["status"], { label: string; className: string; icon: typeof Clock }> = {
   queued: { label: "Queued", className: "border-amber-300/30 bg-amber-400/10 text-amber-200", icon: Clock },
   working: { label: "Working", className: "border-amber-300/30 bg-amber-400/10 text-amber-200", icon: Loader2 },
   committed: { label: "Committed", className: "border-sky-300/30 bg-sky-400/10 text-sky-200", icon: GitCommit },
@@ -28,7 +28,7 @@ const STATUS_META: Record<JarvisRequest["status"], { label: string; className: s
   failed: { label: "Failed", className: "border-red-300/30 bg-red-400/10 text-red-200", icon: XCircle },
 };
 
-function isNonTerminal(request: JarvisRequest) {
+function isNonTerminal(request: RueRequest) {
   if (request.status === "queued" || request.status === "working") return true;
   if (request.status === "committed" && !request.completed_at) return true;
   return false;
@@ -44,20 +44,20 @@ function relativeTime(iso: string) {
   return `${Math.round(hours / 24)}d ago`;
 }
 
-export function JarvisActivityFeed() {
-  const [requests, setRequests] = useState<JarvisRequest[]>([]);
+export function RueActivityFeed() {
+  const [requests, setRequests] = useState<RueRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
-    async function poll(): Promise<JarvisRequest[]> {
+    async function poll(): Promise<RueRequest[]> {
       try {
         const res = await fetch("/api/client/jarvis/requests");
         const json = await res.json().catch(() => ({}));
         if (cancelled || !res.ok) return [];
-        const list: JarvisRequest[] = json.requests || [];
+        const list: RueRequest[] = json.requests || [];
         setRequests(list);
         return list;
       } catch {
@@ -93,7 +93,7 @@ export function JarvisActivityFeed() {
   if (requests.length === 0) {
     return (
       <div className="px-4 py-6 text-sm text-slate-300/70">
-        No website change requests yet. Ask Jarvis to update a price, swap a photo, or edit your hours and it will
+        No website change requests yet. Ask Rue to update a price, swap a photo, or edit your hours and it will
         show up here.
       </div>
     );

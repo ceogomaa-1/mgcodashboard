@@ -180,14 +180,14 @@ async function maybeQueueAutomation(
   if (!connection || !connection.is_enabled) {
     return {
       status: "not_connected",
-      message: "This website isn't connected to Jarvis automation yet — the MG&CO team needs to finish that setup first.",
+      message: "This website isn't connected to Rue automation yet — the MG&CO team needs to finish that setup first.",
     };
   }
 
   if (await hasActiveJarvisJob(clientId)) {
     return {
       status: "busy",
-      message: "Jarvis is still working on a previous request — check the Activity tab for status before sending another change.",
+      message: "Rue is still working on a previous request — check the Activity tab for status before sending another change.",
     };
   }
 
@@ -217,7 +217,7 @@ async function maybeQueueAutomation(
 
   after(() => processJarvisJob(requestId).catch((error) => console.error("processJarvisJob failed", error)));
 
-  return { status: "queued", message: "Queued — Jarvis is working on this now.", requestId };
+  return { status: "queued", message: "Queued — Rue is working on this now.", requestId };
 }
 
 export async function POST(req: Request) {
@@ -227,7 +227,7 @@ export async function POST(req: Request) {
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "Missing XAI_API_KEY. Add it to the dashboard environment before enabling Jarvis." },
+      { error: "Missing XAI_API_KEY. Add it to the dashboard environment before enabling Rue." },
       { status: 500 }
     );
   }
@@ -319,7 +319,7 @@ export async function POST(req: Request) {
     {
       role: "system",
       content:
-        "You are Jarvis, MG&CO's client portal AI. Help clients request website changes clearly and safely. You can read their attachments and dashboard context. If the website automation status is 'queued', tell the client their change is being made now and to check the Activity tab for live status — do not claim it is already live. If status is 'not_connected', explain the website needs to be connected by the MG&CO team before Jarvis can make live edits, and offer to write up the exact change brief instead. If status is 'busy', tell them a previous request is still in progress. If status is 'rate_limited', tell them to try again shortly. Never claim you personally edited code or deployed anything — the automation pipeline does that separately and reports back its own status. For restaurant clients, be precise about menu items, prices, photos, hours, and smart-menu changes. Keep replies concise, confident, and action-oriented.",
+        "You are Rue, MG&CO's client portal AI. Help clients request website changes clearly and safely. You can read their attachments and dashboard context. If the website automation status is 'queued', tell the client their change is being made now and to check the Activity tab for live status — do not claim it is already live. If status is 'not_connected', explain the website needs to be connected by the MG&CO team before Rue can make live edits, and offer to write up the exact change brief instead. If status is 'busy', tell them a previous request is still in progress. If status is 'rate_limited', tell them to try again shortly. Never claim you personally edited code or deployed anything — the automation pipeline does that separately and reports back its own status. For restaurant clients, be precise about menu items, prices, photos, hours, and smart-menu changes. Keep replies concise, confident, and action-oriented.",
     },
     ...history.map((item) => ({ role: item.role, content: item.content })),
     { role: "user", content },

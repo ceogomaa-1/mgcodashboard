@@ -1,5 +1,5 @@
 // lib/jarvis/process-job.ts
-// Single orchestrator for a Jarvis change request: runs the coding agent,
+// Single orchestrator for a Rue change request: runs the coding agent,
 // then confirms the resulting Vercel deployment. Called both from the
 // fire-and-forget trigger in the chat route and from the manual retry route.
 
@@ -120,7 +120,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     }
   } catch (error) {
     const isSoftFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError;
-    const message = error instanceof Error ? error.message : "Jarvis automation failed unexpectedly.";
+    const message = error instanceof Error ? error.message : "Rue automation failed unexpectedly.";
     await markJob(jobId, {
       status: "failed",
       error_message: isSoftFailure ? message : `Automation error: ${message}`,

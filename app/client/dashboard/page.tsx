@@ -4,16 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
-import { JarvisClientPortal } from "@/components/client/jarvis-client-portal";
+import { useClientView } from "@/components/client/client-workspace";
+import { clientHome } from "@/lib/client-workspace";
 import {
   ClientHero,
   ClientPanel,
   ClientReveal,
   ClientShell,
   clientButtonClass,
-  clientPillClass,
 } from "@/components/client/client-theme";
-import { FolderOpen, LogOut, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Trash2, Search, HardHat, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Globe } from "lucide-react";
+import { CalendarDays, ArrowUpRight, FolderOpen, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, ChevronLeft, ChevronRight, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Trash2, Search, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Globe } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -259,8 +259,8 @@ function ReservationForm({ onSuccess, onCancel }: { onSuccess: () => void; onCan
         throw new Error(j.error || 'Failed to create reservation');
       }
       onSuccess();
-    } catch (e: any) {
-      setErr(e.message);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Could not save reservation.");
       setSaving(false);
     }
   };
@@ -317,8 +317,8 @@ function EditReservationForm({ reservation, onSuccess, onCancel }: { reservation
       }
       const j = await res.json();
       onSuccess(j.reservation as Reservation);
-    } catch (e: any) {
-      setErr(e.message);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : "Could not save reservation.");
       setSaving(false);
     }
   };
@@ -400,9 +400,12 @@ export default function ClientDashboardPage() {
   const [feedbackHistory, setFeedbackHistory] = useState<FeedbackItem[]>([]);
 
   const clientId = client?.id || "";
-  const isRealEstateClient = (client?.industry || "").trim().toLowerCase() === "real estate";
   const isRestaurantClient = (client?.industry || "").trim().toLowerCase() === "restaurant";
-  const isContractorClient = (client?.industry || "").trim().toLowerCase() === "trades_contractors";
+  const view = useClientView();
+  useEffect(() => {
+    const home = clientHome(client?.industry);
+    if (client && home !== "/client/dashboard" && !window.location.hash) router.replace(home);
+  }, [client, router]);
 
   async function refreshCalendar(cid: string) {
     if (!cid) return;
@@ -589,8 +592,8 @@ export default function ClientDashboardPage() {
       if (!res.ok) throw new Error((await res.json()).error || 'Failed to remove');
       setReservations(prev => prev.filter(r => r.id !== id));
       if (editingReservation?.id === id) setEditingReservation(null);
-    } catch (e: any) {
-      alert(e.message || 'Could not remove reservation');
+    } catch (e: unknown) {
+      alert(e instanceof Error ? e.message : 'Could not remove reservation');
     }
   }
 
@@ -705,44 +708,25 @@ export default function ClientDashboardPage() {
   const maxVoice = Math.max(...voiceLast7.map(d => d.count), 1);
 
   return (
-    <ClientShell>
-      <ClientReveal>
-        <ClientHero
-          eyebrow="Client Dashboard"
-          title={client?.business_name || "Client Dashboard"}
-          subtitle={loading ? "Loading your client workspace..." : client ? "A more expressive glass and neumorphic command center for your calendar, reports, and files." : meEmail ? `No client profile found for ${meEmail}.` : "You are not signed in."}
-          aside={
-            <div className="space-y-3">
-              <div className={clientPillClass(calendarStatus === "Not connected" ? "warning" : "success")}>{calendarStatus}</div>
-              <div className="client-ambient-border rounded-[1.3rem] px-4 py-3 text-sm text-white/85">{meEmail || "No active session"}</div>
-              <div className="client-ambient-border rounded-[1.3rem] px-4 py-3 text-sm text-white/85">{client?.status || "Pending status"}</div>
-            </div>
-          }
-        />
-      </ClientReveal>
-
-      <ClientReveal delay={0.1} className="mt-6 flex flex-wrap gap-3">
-        <Button className={clientButtonClass("primary")} onClick={loadMeAndClient}><RefreshCw className="h-4 w-4" />Refresh</Button>
-        {isRealEstateClient ? <Button className={clientButtonClass()} onClick={() => router.push("/client/listings")}><FolderOpen className="h-4 w-4" />Listings</Button> : null}
-        {isContractorClient ? <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor")}><HardHat className="h-4 w-4" />Contractor Portal</Button> : null}
-        {isRestaurantClient && integration?.restaurant_menu_url ? (
-          <Button
-            className={clientButtonClass()}
-            onClick={() => handleMenuClick(integration.restaurant_menu_url!)}
-          >
-            <UtensilsCrossed className="h-4 w-4" />
-            View Smart Menu
-            <ExternalLink className="h-3.5 w-3.5 ml-0.5 opacity-60" />
-          </Button>
-        ) : null}
-        <Button className={clientButtonClass("ghost")} onClick={() => supabase.auth.signOut().then(() => router.push("/client/login"))}><LogOut className="h-4 w-4" />Sign out</Button>
-      </ClientReveal>
+    <ClientShell account={client} menuUrl={integration?.restaurant_menu_url}>
+      <ClientHero
+        eyebrow={view === "overview" ? "Client Dashboard" : undefined}
+        title={view === "overview" ? client?.business_name || "Client Dashboard" : ({ calendar: "Calendar", voice: "Voice AI Agent", reports: "Reports & files", support: "Team support", "smart-menu": "Smart Menu", reservations: "Reservations" }[view])}
+        subtitle={loading ? "Loading your client workspace…" : !client ? meEmail ? `No client profile found for ${meEmail}.` : "You are not signed in." : view === "overview" ? "Your calendar, reports, and files. All in one place." : undefined}
+        aside={<Button className={clientButtonClass()} onClick={loadMeAndClient} disabled={loading}><RefreshCw className="h-4 w-4" />Refresh</Button>}
+      />
 
       {client ? (
         <>
+          {view === "overview" && isRestaurantClient ? <ClientPanel className="client-menu-ribbon">
+            <div className="client-menu-identity"><span className="client-menu-icon"><UtensilsCrossed size={22} /></span><div><h2>Smart Menu {integration?.restaurant_menu_url ? <span className="client-live-dot" title="Live" /> : null}</h2><p>{integration?.restaurant_menu_url ? "Ready for your guests" : "Menu link not set up yet"}</p></div></div>
+            <a className="client-menu-number" href="#smart-menu" aria-label="View Smart Menu analytics"><strong>{siteStats?.total30d ?? 0}</strong><span>visits · 30 days</span><small>{siteStats?.uniqueVisitors30d ?? 0} unique visitors <ChevronRight size={12} /></small></a>
+            {integration?.restaurant_menu_url ? <button className={clientButtonClass()} onClick={() => handleMenuClick(integration.restaurant_menu_url!)}>Open Smart Menu <ArrowUpRight size={16} /></button> : <a href="#smart-menu" className={clientButtonClass()}>Menu details <ArrowUpRight size={16} /></a>}
+          </ClientPanel> : null}
           {/* ── Restaurant Section ─────────────────────────────────────── */}
           {isRestaurantClient && (
             <>
+          <section hidden={!(view === "smart-menu")}>
               {/* Smart Menu + Analytics row */}
               <ClientReveal delay={0.13} className="mt-6 grid gap-6 xl:grid-cols-[1fr_1fr]">
                 {/* Smart Menu Card */}
@@ -844,54 +828,14 @@ export default function ClientDashboardPage() {
                 </ClientPanel>
               </ClientReveal>
 
+          </section>
+
+              <section hidden={view !== "overview" && view !== "reservations"}>
               {/* Reservation System */}
               <ClientReveal delay={0.17} className="mt-6">
                 <ClientPanel className="p-5 sm:p-6">
-                  <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div>
-                      <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Reservations</div>
-                      <div className="mt-2 text-2xl font-semibold text-white">Reservation System</div>
-                      <div className="mt-1 text-sm text-slate-200/60">Manage bookings, walk-ins, and table reservations</div>
-                    </div>
-                    <div className="flex items-center gap-3 flex-wrap">
-                      {/* Search by name or phone */}
-                      <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400/60 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={resSearch}
-                          onChange={e => setResSearch(e.target.value)}
-                          placeholder="Search name or phone…"
-                          className="rounded-[0.9rem] border border-white/10 bg-white/[0.06] pl-8 pr-3 py-2 text-sm text-white placeholder:text-slate-400/50 outline-none focus:border-white/25 transition w-48"
-                        />
-                        {resSearch && (
-                          <button onClick={() => setResSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition">
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      {/* Date filter */}
-                      <input
-                        type="date"
-                        value={resFilterDate}
-                        onChange={e => setResFilterDate(e.target.value)}
-                        className="rounded-[0.9rem] border border-white/10 bg-white/[0.06] px-3 py-2 text-sm text-white outline-none focus:border-white/25 transition"
-                        placeholder="Filter by date"
-                      />
-                      {resFilterDate && (
-                        <button onClick={() => setResFilterDate('')} className="rounded-full p-1.5 text-slate-400 hover:text-white hover:bg-white/10 transition">
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => { setShowResForm(v => !v); setEditingReservation(null); }}
-                        className="flex items-center gap-2 rounded-[1rem] bg-gradient-to-r from-orange-500 to-rose-500 px-4 py-2 text-sm font-medium text-white hover:from-orange-400 hover:to-rose-400 transition"
-                      >
-                        <Plus className="h-4 w-4" />
-                        New Reservation
-                      </button>
-                    </div>
-                  </div>
+                  <div className="client-reservation-heading"><div><h2>Reservations <span className="ml-2 text-sm text-slate-400">{reservations.length}</span></h2><p>Bookings, walk-ins, and table reservations</p></div><button onClick={() => { setShowResForm(v => !v); setEditingReservation(null); }} className={clientButtonClass("primary")}><Plus size={16} />New reservation</button></div>
+                  <div className="client-reservation-filters"><div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input type="text" value={resSearch} onChange={e => setResSearch(e.target.value)} placeholder="Search name or phone" aria-label="Search reservations by name or phone" className="client-field w-64 py-2.5 pl-9 pr-3 text-sm" /></div><input type="date" value={resFilterDate} onChange={e => setResFilterDate(e.target.value)} aria-label="Filter reservations by date" className="client-field px-3 py-2.5 text-sm" />{resSearch || resFilterDate ? <button className={clientButtonClass("ghost")} onClick={() => { setResSearch(''); setResFilterDate(''); }}>Clear filters</button> : null}</div>
 
                   {/* New Reservation Form */}
                   {showResForm && !editingReservation && (
@@ -927,10 +871,10 @@ export default function ClientDashboardPage() {
                     {resLoading ? (
                       <div className="text-sm text-slate-300/50 py-4 text-center">Loading reservations…</div>
                     ) : filteredReservations.length === 0 ? (
-                      <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.04] px-5 py-8 text-center">
+                      <div className="client-empty-reservations">
                         <UtensilsCrossed className="mx-auto h-8 w-8 text-slate-400/30 mb-3" />
                         <p className="text-sm text-slate-300/50">
-                          {resFilterDate ? `No reservations on ${fmtDate(resFilterDate)}` : 'No reservations yet'}
+                          {resSearch ? "No matching reservations" : resFilterDate ? `No reservations on ${fmtDate(resFilterDate)}` : 'No reservations yet'}
                         </p>
                       </div>
                     ) : (
@@ -995,17 +939,25 @@ export default function ClientDashboardPage() {
                   </div>
                 </ClientPanel>
               </ClientReveal>
+              </section>
             </>
           )}
 
+          {view === "overview" ? isRestaurantClient ? (
+            <a href="#calendar" className="client-calendar-peek"><CalendarDays /><span><strong>Google Calendar</strong><small>{calendarStatus}</small></span><ArrowUpRight /></a>
+          ) : (
+            <div className="mt-6"><ClientPanel className="p-6"><div className="flex items-center justify-between gap-4"><h2 className="client-display text-xl">Google Calendar</h2><a href="#calendar" className={clientButtonClass("ghost")}>View calendar <ArrowUpRight size={16} /></a></div><div className="mt-5 space-y-3">{events.filter(e => !dismissedEventIds.has(e.id)).slice(0, 3).map(e => <div key={e.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><h3 className="font-semibold">{e.summary || "Event"}</h3><p className="mt-1 text-xs text-slate-300">{formatEventTime(e)}</p>{e.location ? <p className="mt-1 text-xs text-slate-400">{e.location}</p> : null}</div>)}{!events.filter(e => !dismissedEventIds.has(e.id)).length ? <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-sm text-slate-300">{calendarError || (integration?.google_calendar_connected ? "No upcoming events in the next 60 days." : "Google Calendar is not connected yet.")}</p> : null}</div></ClientPanel><div className="client-service-links"><a href="#voice" className={clientButtonClass()}><Mic size={16} />Your Voice AI Agent</a><a href="#reports" className={clientButtonClass()}><FolderOpen size={16} />Reports & analytics</a><a href="#support" className={clientButtonClass()}><MessageSquare size={16} />Contact your team</a></div></div>
+          ) : null}
+          <section hidden={!(view === "calendar")}>
           {/* ── Calendar & Events ──────────────────────────────────────── */}
           <ClientReveal delay={0.16} className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.95fr]">
             <ClientPanel className="p-5 sm:p-6">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="text-xs uppercase tracking-[0.2em] text-slate-300/50">Calendar Surface</div>
-                  <div className="mt-2 text-2xl font-semibold text-white">Live Google Calendar</div>
+                  <h2 className="mt-2 text-2xl font-semibold text-white">Live Google Calendar</h2>
                 </div>
+                <div className="flex flex-wrap gap-2"><Button className={clientButtonClass()} onClick={() => router.push("/client/calendar")}>Weekly view & connection</Button>
                 {calendarEmbedUrl ? (
                   <a
                     href={calendarEmbedUrl}
@@ -1015,9 +967,9 @@ export default function ClientDashboardPage() {
                   >
                     Open in new tab
                   </a>
-                ) : null}
+                ) : null}</div>
               </div>
-              {calendarEmbedUrl ? (
+              {calendarEmbedUrl && view === "calendar" ? (
                 <div className="mt-5 overflow-hidden rounded-[1.6rem] border border-white/10 bg-black/20">
                   <iframe
                     title="Google Calendar"
@@ -1062,6 +1014,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
+          </section>
+
+          <section hidden={!(view === "voice")}>
           {/* ── Your Voice AI Agent (ElevenLabs) ───────────────────────── */}
           <ClientReveal delay={0.19} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1134,6 +1089,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
+          </section>
+
+          <section hidden={!(view === "reports")}>
           {/* ── Weekly Intelligence ────────────────────────────────────── */}
           <ClientReveal delay={0.22} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1153,6 +1111,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
+          </section>
+
+          <section hidden={view !== "support"}>
           {/* ── Any feedback for the Team? ─────────────────────────────── */}
           <ClientReveal delay={0.26} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1186,7 +1147,7 @@ export default function ClientDashboardPage() {
                   <button
                     type="submit"
                     disabled={feedbackSending}
-                    className="flex items-center gap-2 rounded-[1rem] bg-gradient-to-r from-sky-500 to-cyan-500 px-5 py-2.5 text-sm font-medium text-white hover:from-sky-400 hover:to-cyan-400 disabled:opacity-60 transition"
+                    className={clientButtonClass("primary")}
                   >
                     <Send className="h-4 w-4" />
                     {feedbackSending ? "Sending…" : "Send"}
@@ -1240,20 +1201,8 @@ export default function ClientDashboardPage() {
               )}
             </ClientPanel>
           </ClientReveal>
+          </section>
         </>
-      ) : null}
-      {client ? (
-        <JarvisClientPortal
-          client={{
-            id: client.id,
-            businessName: client.business_name,
-            industry: client.industry,
-            status: client.status,
-          }}
-          integration={{
-            restaurantMenuUrl: integration?.restaurant_menu_url,
-          }}
-        />
       ) : null}
     </ClientShell>
   );

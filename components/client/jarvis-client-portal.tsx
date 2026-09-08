@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import NextImage from "next/image";
 import {
   CheckCircle2,
@@ -13,9 +13,9 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { JarvisActivityFeed } from "@/components/client/jarvis-activity-feed";
+import { RueActivityFeed } from "@/components/client/jarvis-activity-feed";
 
-type JarvisMessage = {
+type RueMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -23,7 +23,7 @@ type JarvisMessage = {
   automationStatus?: string;
 };
 
-type JarvisClientPortalProps = {
+type RueClientPortalProps = {
   client: {
     id: string;
     businessName: string | null;
@@ -46,22 +46,40 @@ function prettySize(size: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function JarvisClientPortal({ client, integration }: JarvisClientPortalProps) {
+export function RueClientPortal({ client, integration }: RueClientPortalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [messages, setMessages] = useState<JarvisMessage[]>([
+  const [messages, setMessages] = useState<RueMessage[]>([
     {
       id: "welcome",
       role: "assistant",
       content:
-        "Hi, I am Jarvis. Tell me what you want changed on your website, like menu prices, photos, wording, hours, promos, or a full update brief. Attach PDFs, CSVs, text files, or images when useful.",
+        "Hi, I am Rue. Tell me what you want changed on your website, like menu prices, photos, wording, hours, promos, or a full update brief. Attach PDFs, CSVs, text files, or images when useful.",
     },
   ]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"chat" | "activity">("chat");
+
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const panel = dialogRef.current;
+    panel?.querySelector<HTMLElement>('button, textarea')?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setOpen(false); return; }
+      if (event.key !== "Tab" || !panel) return;
+      const controls = Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], textarea, input:not([type="hidden"])')).filter(el => el.getClientRects().length > 0);
+      const first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); previous?.focus(); };
+  }, [open]);
 
   const isRestaurant = useMemo(
     () => (client.industry || "").trim().toLowerCase() === "restaurant",
@@ -82,7 +100,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
     if (!message || sending) return;
 
     const localFiles = files;
-    const userMessage: JarvisMessage = {
+    const userMessage: RueMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: message,
@@ -114,7 +132,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
         body,
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || "Jarvis could not process that request.");
+      if (!res.ok) throw new Error(json?.error || "Rue could not process that request.");
 
       setMessages((prev) => [
         ...prev,
@@ -126,7 +144,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
         },
       ]);
     } catch (err) {
-      const messageText = err instanceof Error ? err.message : "Jarvis is temporarily unavailable.";
+      const messageText = err instanceof Error ? err.message : "Rue is temporarily unavailable.";
       setError(messageText);
       setMessages((prev) => [
         ...prev,
@@ -147,24 +165,24 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-slate-950/85 text-white shadow-2xl shadow-sky-950/35 backdrop-blur-xl transition hover:scale-105 hover:border-cyan-200/45 hover:bg-slate-900",
+          "client-rue-launcher fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full border border-white/20 bg-slate-950/85 text-white shadow-2xl shadow-sky-950/35 backdrop-blur-xl transition hover:scale-105 hover:border-cyan-200/45 hover:bg-slate-900",
           open && "hidden"
         )}
-        aria-label="Open Jarvis client portal"
+        aria-label="Open Rue client portal"
       >
-        <NextImage src="/jarvis-logo.png" alt="Jarvis" width={28} height={28} className="h-7 w-7" />
+        <span className="client-rue-orb"><NextImage src="/rue-logo.png" alt="" width={64} height={64} /></span><span>Rue</span>
       </button>
 
       {open ? (
-        <div className="fixed inset-x-3 bottom-3 z-50 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[440px]">
-          <div className="overflow-hidden rounded-[1.4rem] border border-white/15 bg-slate-950/92 shadow-2xl shadow-slate-950/60 backdrop-blur-2xl">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Rue client portal" className="fixed inset-x-3 bottom-3 z-50 sm:inset-auto sm:bottom-5 sm:right-5 sm:w-[440px]">
+          <div className="client-rue-dialog overflow-hidden">
             <div className="flex items-start justify-between gap-4 border-b border-white/10 px-4 py-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-cyan-400/12 text-cyan-200">
-                  <NextImage src="/jarvis-logo.png" alt="Jarvis" width={22} height={22} className="h-[22px] w-[22px]" />
+                  <span className="client-rue-orb"><NextImage src="/rue-logo.png" alt="Rue" width={64} height={64} /></span>
                 </div>
                 <div>
-                  <div className="text-sm font-semibold text-white">Jarvis Client Portal</div>
+                  <div className="text-sm font-semibold text-white">Rue Client Portal</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-300/65">
                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
                     {isRestaurant ? "Restaurant website updates" : "Website updates"}
@@ -175,7 +193,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
                 type="button"
                 onClick={() => setOpen(false)}
                 className="rounded-full p-2 text-slate-300/65 transition hover:bg-white/10 hover:text-white"
-                aria-label="Close Jarvis"
+                aria-label="Close Rue"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -205,7 +223,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
             </div>
 
             {view === "activity" ? (
-              <JarvisActivityFeed />
+              <RueActivityFeed />
             ) : (
               <>
                 <div className="max-h-[54vh] space-y-3 overflow-y-auto px-4 py-4">
@@ -246,7 +264,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
                   {sending ? (
                     <div className="flex max-w-[88%] items-center gap-2 rounded-[1.1rem] bg-white/[0.06] px-3.5 py-3 text-sm text-slate-200">
                       <Loader2 className="h-4 w-4 animate-spin text-cyan-200" />
-                      Jarvis is reading the request...
+                      Rue is reading the request...
                     </div>
                   ) : null}
                 </div>
@@ -305,7 +323,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
                   placeholder={
                     isRestaurant
                       ? "Example: update burger to $14.99 and replace the patio photo..."
-                      : "Tell Jarvis what to change on your website..."
+                      : "Tell Rue what to change on your website..."
                   }
                   className="min-h-11 flex-1 resize-none bg-transparent py-2 text-sm text-white outline-none placeholder:text-slate-400/55"
                 />
@@ -319,7 +337,7 @@ export function JarvisClientPortal({ client, integration }: JarvisClientPortalPr
                 </button>
               </div>
               <div className="mt-2 px-1 text-[11px] text-slate-400/70">
-                {integration?.restaurantMenuUrl ? "Smart menu context is included." : "Jarvis will use your dashboard profile and attachments as context."}
+                {integration?.restaurantMenuUrl ? "Smart menu context is included." : "Rue will use your dashboard profile and attachments as context."}
               </div>
                 </form>
               </>

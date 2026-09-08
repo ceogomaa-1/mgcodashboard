@@ -13,13 +13,10 @@ import {
   clientPillClass,
 } from "@/components/client/client-theme";
 import {
-  HardHat,
-  LogOut,
   Plus,
   RefreshCw,
   Briefcase,
   Images,
-  ChevronRight,
   DollarSign,
   Calendar,
   User,
@@ -217,60 +214,12 @@ export default function ContractorDashboard() {
           eyebrow="Contractor Portal"
           title={businessName || "Contractor Dashboard"}
           subtitle="Manage your jobs, quotes, and portfolio from one place."
-          aside={
-            <div className="space-y-3">
-              <div className={clientPillClass("success")}>Trades/Contractors</div>
-              <div className="client-ambient-border rounded-[1.3rem] px-4 py-3 text-sm text-white/85">
-                {jobs.length} total job{jobs.length !== 1 ? "s" : ""}
-              </div>
-              <div className="client-ambient-border rounded-[1.3rem] px-4 py-3 text-sm text-white/85">
-                {formatCurrency(completedRevenue)} completed
-              </div>
-            </div>
-          }
+          aside={<Button className={clientButtonClass()} onClick={loadData} disabled={loading}><RefreshCw size={16} />Refresh</Button>}
         />
       </ClientReveal>
 
-      {/* Nav bar */}
-      <ClientReveal delay={0.08} className="mt-6 flex flex-wrap gap-3">
-        <Button className={clientButtonClass("primary")} onClick={() => router.push("/client/contractor/jobs/new")}>
-          <Plus className="h-4 w-4" /> New Job
-        </Button>
-        <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/services")}>
-          <Wrench className="h-4 w-4" /> My Services
-        </Button>
-        <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/portfolio")}>
-          <Images className="h-4 w-4" /> Portfolio
-        </Button>
-        <Button className={clientButtonClass()} onClick={loadData}>
-          <RefreshCw className="h-4 w-4" /> Refresh
-        </Button>
-        <Button
-          className={clientButtonClass("ghost")}
-          onClick={() => router.push("/client/dashboard")}
-        >
-          <ChevronRight className="h-4 w-4 rotate-180" /> Back
-        </Button>
-        <Button
-          className={clientButtonClass("ghost")}
-          onClick={() => supabase.auth.signOut().then(() => router.push("/client/login"))}
-        >
-          <LogOut className="h-4 w-4" /> Sign out
-        </Button>
-      </ClientReveal>
-
-      {/* KPI strip */}
-      <ClientReveal delay={0.12} className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {COLUMNS.map((col) => (
-          <ClientPanel key={col.key} className="p-4">
-            <div className="text-xs uppercase tracking-[0.18em] text-slate-400/60">{col.label}</div>
-            <div className={`mt-1 text-2xl font-bold ${col.color}`}>{jobsByStatus[col.key].length}</div>
-            <div className="mt-0.5 text-xs text-slate-400/50">
-              {formatCurrency(jobsByStatus[col.key].reduce((s, j) => s + j.quote_total, 0))}
-            </div>
-          </ClientPanel>
-        ))}
-      </ClientReveal>
+      <div className="client-section-heading"><div><h2>Job pipeline</h2><p>Your jobs, from first contact to finished work.</p></div><Button className={clientButtonClass("primary")} onClick={() => router.push("/client/contractor/jobs/new")}><Plus size={16} />New job</Button></div>
+      <div className="flex flex-wrap gap-3"><Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/services")}><Wrench size={16} />My services</Button><Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/portfolio")}><Images size={16} />Portfolio</Button></div>
 
       {/* Pipeline */}
       {loading ? (
@@ -278,9 +227,9 @@ export default function ContractorDashboard() {
           <ClientPanel className="p-8 text-center text-slate-400">Loading jobs…</ClientPanel>
         </ClientReveal>
       ) : (
-        <ClientReveal delay={0.15} className="mt-6 grid gap-5 lg:grid-cols-4">
+        <ClientReveal delay={0.15} className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {COLUMNS.map((col) => (
-            <div key={col.key}>
+            <div key={col.key} className="client-pipeline-lane">
               <div className={`mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] ${col.color}`}>
                 {col.label}
                 <span className="ml-auto rounded-full bg-white/10 px-2 py-0.5 text-xs text-white/60">
@@ -288,14 +237,17 @@ export default function ContractorDashboard() {
                 </span>
               </div>
 
+              <p className="mb-4 text-xs text-slate-400">{formatCurrency(jobsByStatus[col.key].reduce((sum, job) => sum + job.quote_total, 0))}</p>
               <div className="space-y-3">
                 {jobsByStatus[col.key].length === 0 && (
-                  <ClientPanel className="p-4 text-center text-sm text-slate-500/60">No jobs here</ClientPanel>
+                  <ClientPanel className="p-4 text-center text-sm text-slate-400">No jobs here</ClientPanel>
                 )}
                 {jobsByStatus[col.key].map((job) => (
                   <div
                     key={job.id}
                     className="client-panel cursor-pointer p-4 transition hover:ring-1 hover:ring-white/20"
+                    role="button" tabIndex={0} aria-label={`Open job for ${job.customer_name}`}
+                    onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setSelectedJob(job); } }}
                     onClick={() => setSelectedJob(job)}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -346,7 +298,7 @@ export default function ContractorDashboard() {
       {/* Pipeline value */}
       {!loading && jobs.length > 0 && (
         <ClientReveal delay={0.2} className="mt-4">
-          <ClientPanel className="p-4 text-sm text-slate-400/70">
+          <ClientPanel className="client-pipeline-totals">
             <span className="text-white font-medium">{formatCurrency(totalPipeline)}</span> active pipeline value ·{" "}
             <span className="text-emerald-300 font-medium">{formatCurrency(completedRevenue)}</span> completed
           </ClientPanel>

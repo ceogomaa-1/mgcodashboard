@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -227,8 +226,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       }
       const json = await res.json();
       setSettings(json.settings || null);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to load settings.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load settings.");
     }
   }
 
@@ -249,8 +248,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       const json = await res.json();
       setCustomers(Array.isArray(json?.customers) ? json.customers : []);
       setLoadingCustomers(false);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to load customers.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load customers.");
       setLoadingCustomers(false);
     }
   }
@@ -275,8 +274,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       const json = await res.json();
       setTransactions(Array.isArray(json?.transactions) ? json.transactions : []);
       setLoadingTransactions(false);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to load transactions.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load transactions.");
       setLoadingTransactions(false);
     }
   }
@@ -299,8 +298,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       setOverview(json.kpis || null);
       setRecentTx(Array.isArray(json?.recent_transactions) ? json.recent_transactions : []);
       setLoadingOverview(false);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to load overview.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load overview.");
       setLoadingOverview(false);
     }
   }
@@ -322,8 +321,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       const json = await res.json();
       setReports(Array.isArray(json?.rows) ? json.rows : []);
       setLoadingReports(false);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to load reports.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to load reports.");
       setLoadingReports(false);
     }
   }
@@ -396,8 +395,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       }
       setShowCustomerModal(false);
       await loadCustomers();
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to save customer.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to save customer.");
     }
   }
 
@@ -431,7 +430,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
         setTxSubmitting(false);
         return;
       }
-      const payload: any = {
+      const payload: Record<string, unknown> = {
         type: txForm.type,
         customer_id: txForm.customer_id,
         occurred_at: new Date(txForm.occurred_at).toISOString(),
@@ -493,8 +492,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       setShowTxModal(false);
       await Promise.all([loadOverview(), loadTransactions(), loadCustomers()]);
       setTxSubmitting(false);
-    } catch (err: any) {
-      setTxError(err?.message || "Failed to create transaction.");
+    } catch (err: unknown) {
+      setTxError(err instanceof Error ? err.message : "Failed to create transaction.");
       setTxSubmitting(false);
     }
   }
@@ -512,8 +511,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       }
       const json = await res.json();
       setSettings(json.settings || null);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to update settings.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to update settings.");
     }
   }
 
@@ -554,8 +553,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
       await loadCustomers();
       setTxForm((prev) => ({ ...prev, customer_id: newCustomer?.id || prev.customer_id }));
       setShowQuickCustomerModal(false);
-    } catch (err: any) {
-      setErrorBanner(err?.message || "Failed to create customer.");
+    } catch (err: unknown) {
+      setErrorBanner(err instanceof Error ? err.message : "Failed to create customer.");
     }
   }
 
@@ -601,19 +600,16 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
 
   return (
     <ClientShell>
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="client-page-body">
         <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Retail Ledger</h1>
+            <h1 className="client-page-title">Retail Ledger</h1>
             <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "—"}
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Link href="/client/dashboard">
-              <Button className={clientButtonClass()}>Back to Dashboard</Button>
-            </Link>
           </div>
         </div>
         </ClientReveal>
@@ -624,7 +620,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
           </div>
         ) : null}
 
-        <div className="mt-8 flex flex-wrap gap-3 text-sm">
+        <div className="client-ledger-tabs">
           {[
             { id: "overview", label: "Overview" },
             { id: "customers", label: "Customers" },
@@ -633,7 +629,8 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={[
                 "rounded-full border px-4 py-2 transition",
                 activeTab === tab.id
@@ -646,7 +643,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
           ))}
         </div>
 
-        <div className="mt-6 rounded-[1.9rem] border border-white/10 bg-white/[0.05] p-6 shadow-[22px_22px_52px_rgba(5,8,15,0.32)] backdrop-blur-xl">
+        <div className="client-range-panel">
           <div className="flex flex-wrap items-end gap-4">
             <div>
               <Label className="text-xs opacity-70">Start</Label>
@@ -677,31 +674,31 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
         {activeTab === "overview" ? (
           <div className="mt-6 space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-5">
+              <div className="client-ledger-card p-5">
                 <div className="text-xs uppercase opacity-60">Sales Total</div>
                 <div className="mt-2 text-3xl font-semibold">
                   {toMoney(overview?.sales_total_cents || 0, currency)}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-5">
+              <div className="client-ledger-card p-5">
                 <div className="text-xs uppercase opacity-60">Payments Collected</div>
                 <div className="mt-2 text-3xl font-semibold">
                   {toMoney(overview?.payments_total_cents || 0, currency)}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-5">
+              <div className="client-ledger-card p-5">
                 <div className="text-xs uppercase opacity-60">Refunds Total</div>
                 <div className="mt-2 text-3xl font-semibold">
                   {toMoney(overview?.refunds_total_cents || 0, currency)}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-5">
+              <div className="client-ledger-card p-5">
                 <div className="text-xs uppercase opacity-60">Net Cashflow</div>
                 <div className="mt-2 text-3xl font-semibold">
                   {toMoney(overview?.net_cashflow_cents || 0, currency)}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-5">
+              <div className="client-ledger-card p-5">
                 <div className="text-xs uppercase opacity-60">Outstanding Receivables</div>
                 <div className="mt-2 text-3xl font-semibold">
                   {toMoney(overview?.outstanding_receivables_cents || 0, currency)}
@@ -710,7 +707,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 rounded-2xl border border-white/10 bg-black/20 p-6">
+              <div className="lg:col-span-2 client-ledger-card p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-lg font-semibold">Recent Transactions</div>
@@ -745,25 +742,24 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-6 space-y-4">
+              <div className="client-ledger-card p-6 space-y-4">
                 <div>
                   <div className="text-lg font-semibold">Quick Add</div>
                   <div className="text-sm opacity-70">Record activity in seconds</div>
                 </div>
                 <div className="space-y-2">
-                  <Button className="w-full" onClick={() => openTxModal("sale")}>
+                  <Button className={`${clientButtonClass("primary")} w-full`} onClick={() => openTxModal("sale")}>
                     New Sale
                   </Button>
-                  <Button variant="secondary" className="w-full" onClick={() => openTxModal("payment")}>
+                  <Button variant="secondary" className={`${clientButtonClass()} w-full`} onClick={() => openTxModal("payment")}>
                     Record Payment
                   </Button>
-                  <Button variant="secondary" className="w-full" onClick={() => openTxModal("refund")}>
+                  <Button variant="secondary" className={`${clientButtonClass()} w-full`} onClick={() => openTxModal("refund")}>
                     Refund
                   </Button>
                 </div>
 
-                <div className="pt-4 border-t border-white/10">
-                  <div className="text-sm font-medium">Default Tax</div>
+                <details className="pt-4 border-t border-white/10"><summary className="cursor-pointer text-sm font-medium">Default tax & receipts</summary>
                   <div className="mt-2 flex items-center gap-2">
                     <label className="text-xs opacity-70">Enabled</label>
                     <input
@@ -808,7 +804,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
                       className="mt-1 bg-black/30 border-white/10 text-white"
                     />
                   </div>
-                </div>
+                </details>
               </div>
             </div>
           </div>
@@ -853,7 +849,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-black/20 p-6 overflow-x-auto">
+            <div className="client-ledger-card p-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide opacity-60 border-b border-white/10">
@@ -910,7 +906,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
             </div>
 
             {selectedCustomer ? (
-              <div className="rounded-2xl border border-white/10 bg-black/20 p-6">
+              <div className="client-ledger-card p-6">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="text-lg font-semibold">{selectedCustomer.full_name}</div>
@@ -1005,7 +1001,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-black/20 p-6 overflow-x-auto">
+            <div className="client-ledger-card p-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide opacity-60 border-b border-white/10">
@@ -1082,7 +1078,7 @@ export default function RetailLedgerClient({ client }: { client: RetailClient })
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-black/20 p-6 overflow-x-auto">
+            <div className="client-ledger-card p-6 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide opacity-60 border-b border-white/10">

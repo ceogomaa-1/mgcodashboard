@@ -1,9 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
 import { cn } from "@/lib/utils";
+import { ClientWorkspaceChrome, type WorkspaceClient } from "./client-workspace";
 
 const bodyFont = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -39,16 +40,20 @@ export function clientPillClass(kind: "default" | "success" | "info" | "warning"
 export function ClientShell({
   children,
   contentClassName,
+  account,
+  menuUrl,
 }: {
   children: ReactNode;
   contentClassName?: string;
+  account?: WorkspaceClient | null;
+  menuUrl?: string | null;
 }) {
   return (
     <div className={cn("client-shell", bodyFont.variable, displayFont.variable)}>
-      <div className="client-shell__bg" />
-      <div className="client-shell__mesh" />
-      <div className={cn("relative z-10 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8", contentClassName)}>
-        {children}
+      <div className={cn("client-workspace-content", contentClassName)}>
+        <ClientWorkspaceChrome account={account} menuUrl={menuUrl} />
+        <main id="client-main">{children}</main>
+        <footer className="client-footer"><span>MG&CO TECHNOLOGIES INC.</span><span>Client dashboard</span></footer>
       </div>
     </div>
   );
@@ -63,11 +68,12 @@ export function ClientReveal({
   delay?: number;
   className?: string;
 }) {
+  const reducedMotion = useReducedMotion();
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20, filter: "blur(8px)" }}
-      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay }}
+      initial={false}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reducedMotion ? 0 : 0.2, delay: reducedMotion ? 0 : Math.min(delay, 0.1) }}
       className={className}
     >
       {children}
@@ -99,16 +105,15 @@ export function ClientHero({
   aside?: ReactNode;
 }) {
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_340px]">
-      <ClientPanel glow className="overflow-hidden p-6 sm:p-8">
-        <div className="client-hero__shine" />
+    <ClientPanel className="client-welcome">
+      <div className="min-w-0">
         {eyebrow ? <div className="client-eyebrow">{eyebrow}</div> : null}
-        <h1 className="client-display mt-4 text-4xl font-semibold tracking-[-0.05em] sm:text-5xl">
+        <h1 className="client-display">
           {title}
         </h1>
-        {subtitle ? <div className="mt-4 max-w-2xl text-sm text-slate-200/78 sm:text-base">{subtitle}</div> : null}
-      </ClientPanel>
-      <ClientPanel className="p-5 sm:p-6">{aside}</ClientPanel>
-    </div>
+        {subtitle ? <div className="client-welcome-subtitle">{subtitle}</div> : null}
+      </div>
+      {aside ? <div className="client-welcome-aside">{aside}</div> : null}
+    </ClientPanel>
   );
 }

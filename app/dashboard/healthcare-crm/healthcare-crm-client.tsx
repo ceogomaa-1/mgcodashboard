@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -176,20 +175,17 @@ export default function HealthcareCrmClient({
 
   return (
     <ClientShell>
-      <div className="mx-auto max-w-6xl px-6 py-10">
+      <div className="client-page-body">
         <ClientReveal>
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="client-display text-4xl font-semibold tracking-tight text-white">Healthcare CRM</h1>
+            <h1 className="client-page-title">Healthcare CRM</h1>
             <div className="mt-1 text-sm text-slate-300/62">
               {client.business_name || "Client"} • {client.industry || "-"}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Link href="/client/dashboard">
-              <Button className={clientButtonClass()}>Back to Dashboard</Button>
-            </Link>
             <Button onClick={openCreateModal} className={clientButtonClass("primary")}>
               <Plus className="mr-2 h-4 w-4" />
               New Client
@@ -306,7 +302,7 @@ export default function HealthcareCrmClient({
       </div>
 
       {showCreateModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center client-modal-overlay p-4">
           <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-[2rem] border border-white/10 bg-slate-900/90 p-6 shadow-[22px_22px_52px_rgba(5,8,15,0.42)] backdrop-blur-xl">
             <div className="text-lg font-semibold">New Client</div>
 
