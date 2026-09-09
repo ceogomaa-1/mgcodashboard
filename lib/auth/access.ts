@@ -76,7 +76,23 @@ export async function requireTechOps(): Promise<TechOpsOk | AccessError> {
 
   const { auth, user } = authRes;
 
-  if (!isTrustedTechOps(user, auth.email, techOpsEmails)) {
+  if (isTrustedTechOps(user, auth.email, techOpsEmails)) {
+    return { ok: true, auth };
+  }
+
+  // Existing TechOps sessions can predate the server-managed app_metadata role.
+  // The active staff directory is authoritative and cannot be edited by clients.
+  const { data: member, error } = await supabaseAdmin
+    .from("techops_members")
+    .select("id")
+    .ilike("email", auth.email.replace(/[\\%_]/g, "\\$&"))
+    .ilike("status", "active")
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, error: "Staff access is temporarily unavailable", status: 503 };
+  }
+  if (!member) {
     return { ok: false, error: "Forbidden", status: 403 };
   }
   return { ok: true, auth };
