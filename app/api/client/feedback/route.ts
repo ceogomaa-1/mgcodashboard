@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
-import { getClientByAuthEmail } from "@/lib/auth/access";
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +45,7 @@ async function ensureBucket() {
 type Attachment = { name: string; path: string; size: number; mime: string | null };
 
 export async function POST(req: Request) {
-  const auth = await getClientByAuthEmail();
+  const auth = await requireClientFeature("support");
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const client = auth.client;
@@ -127,7 +127,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
-  const auth = await getClientByAuthEmail();
+  const auth = await requireClientFeature("support");
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { data, error } = await supabaseAdmin

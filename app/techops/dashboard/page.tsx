@@ -54,6 +54,7 @@ type ClientRow = {
   created_at?: string;
   updated_at?: string;
   integrations?: IntegrationRow | null;
+  frozen?: boolean;
 };
 
 type OnboardingSubmission = {
@@ -682,6 +683,7 @@ export default function TechOpsDashboardPage() {
                           {c.industry || "—"}{" • "}{c.phone_number || "—"}
                         </div>
                         <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
+                          {c.frozen && <span className="rounded-full border border-amber-300/30 bg-amber-300/10 px-3 py-1 text-amber-200">Profile frozen</span>}
                           <span className={`rounded-full border px-3 py-1 ${pillClass("base")}`}>
                             Status: <span className="font-medium">{c.status || "—"}</span>
                           </span>

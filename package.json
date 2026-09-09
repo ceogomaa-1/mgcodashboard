@@ -6,7 +6,8 @@
     "dev": "set NODE_OPTIONS=--max-old-space-size=4096 && next dev --webpack",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:client-controls": "node --test tests/client-controls.test.cjs"
   },
   "dependencies": {
     "@googleapis/calendar": "^14.2.0",

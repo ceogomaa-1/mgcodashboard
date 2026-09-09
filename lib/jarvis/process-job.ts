@@ -3,6 +3,8 @@
 // then confirms the resulting Vercel deployment. Called both from the
 // fire-and-forget trigger in the chat route and from the manual retry route.
 
+import { readDashboardSettings } from "@/lib/client-controls-server";
+import { featureAllowed } from "@/lib/client-controls";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { runCodingAgent, AgentCannotCompleteError, AgentGuardrailError, type AgentAttachment } from "@/lib/jarvis/agent";
 import { pollDeploymentUntilReady } from "@/lib/vercel/api";
@@ -65,6 +67,17 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     .eq("id", job.client_id)
     .maybeSingle<{ industry: string | null }>();
   const isRestaurant = (client?.industry || "").trim().toLowerCase() === "restaurant";
+
+  try {
+    const settings = await readDashboardSettings(job.client_id);
+    if (!featureAllowed(settings, "rue", client?.industry)) {
+      await markJob(jobId, { status: "failed", error_message: "Rue access is disabled or the client profile is frozen.", completed_at: new Date().toISOString() });
+      return;
+    }
+  } catch {
+    await markJob(jobId, { status: "failed", error_message: "Client access could not be verified. Please retry later.", completed_at: new Date().toISOString() });
+    return;
+  }
 
   await markJob(jobId, { status: "working", started_at: new Date().toISOString() });
 

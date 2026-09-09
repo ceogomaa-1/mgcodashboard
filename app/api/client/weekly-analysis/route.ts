@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { getClientByAuthEmail } from "@/lib/auth/access";
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export async function GET() {
-  const auth = await getClientByAuthEmail();
+  const auth = await requireClientFeature("reports");
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { data, error } = await supabaseAdmin

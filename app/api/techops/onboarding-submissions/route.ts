@@ -1,3 +1,4 @@
+import { requireTechOps } from "@/lib/auth/access";
 import { NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
@@ -10,6 +11,8 @@ function adminClient() {
 
 // GET — return ALL onboarding submissions (TechOps read-only view)
 export async function GET() {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   try {
     const supabase = await createServerClient();
     const { data: { user }, error: authErr } = await supabase.auth.getUser();
@@ -32,6 +35,8 @@ export async function GET() {
 
 // PATCH — update submission status / add techops notes
 export async function PATCH(req: Request) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   try {
     const supabase = await createServerClient();
     const { data: { user }, error: authErr } = await supabase.auth.getUser();

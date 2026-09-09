@@ -1,8 +1,11 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
 // POST: track a menu link click
 export async function POST(req: NextRequest) {
+  const access = await requireClientFeature("smart_menu");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -27,6 +30,8 @@ export async function POST(req: NextRequest) {
 
 // GET: return total click count + clicks in the last 30 days grouped by day
 export async function GET() {
+  const access = await requireClientFeature("smart_menu");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();

@@ -1,3 +1,4 @@
+import { requireTechOps } from "@/lib/auth/access";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -8,6 +9,8 @@ function jsonErr(message: string, status = 400) {
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(_req: Request, { params }: Ctx) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   const { id: clientId } = await params;
   if (!clientId) return jsonErr("Missing client id");
 

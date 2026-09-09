@@ -1,3 +1,4 @@
+import { requireTechOps } from "@/lib/auth/access";
 // app/api/techops/clients/[id]/integrations/route.ts
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -10,6 +11,8 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   const { id: clientId } = await params;
   if (!clientId) return jsonErr("Missing client id");
 
@@ -33,6 +36,8 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   const { id: clientId } = await params;
   if (!clientId) return jsonErr("Missing client id");
 
@@ -104,5 +109,7 @@ export async function PATCH(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   return POST(req, ctx);
 }

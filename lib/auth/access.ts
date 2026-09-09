@@ -1,3 +1,4 @@
+import { isTrustedTechOps } from "@/lib/client-controls";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -45,15 +46,6 @@ type ClientByEmailOk = {
   client: ClientIdentity;
 };
 
-function hasTechOpsClaim(user: {
-  app_metadata?: Record<string, unknown>;
-  user_metadata?: Record<string, unknown>;
-}) {
-  const appRole = String(user?.app_metadata?.["role"] || "").toLowerCase();
-  const userRole = String(user?.user_metadata?.["role"] || "").toLowerCase();
-  return appRole === "techops" || userRole === "techops";
-}
-
 export async function requireAuthenticatedUser(): Promise<AuthenticatedUserOk | AccessError> {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
@@ -84,16 +76,9 @@ export async function requireTechOps(): Promise<TechOpsOk | AccessError> {
 
   const { auth, user } = authRes;
 
-  if (hasTechOpsClaim(user)) {
-    return { ok: true, auth };
-  }
-
-  // Backward-compatible mode: if TECHOPS_EMAILS is not configured, allow any authenticated user.
-  // Once TECHOPS_EMAILS is set, enforce allowlist.
-  if (techOpsEmails.length > 0 && !techOpsEmails.includes(auth.email)) {
+  if (!isTrustedTechOps(user, auth.email, techOpsEmails)) {
     return { ok: false, error: "Forbidden", status: 403 };
   }
-
   return { ok: true, auth };
 }
 
@@ -106,7 +91,7 @@ export async function getClientByAuthEmail(): Promise<ClientByEmailOk | AccessEr
   const { data: client, error } = await supabaseAdmin
     .from("clients")
     .select("id,business_name,owner_email,industry,status")
-    .ilike("owner_email", auth.email)
+    .ilike("owner_email", auth.email.replace(/[\\%_]/g, "\\$&"))
     .maybeSingle();
 
   if (error) {

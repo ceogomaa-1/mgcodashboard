@@ -1,5 +1,6 @@
 "use client";
 
+import { ClientAccessGate } from "./client-access";
 import type { ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
@@ -52,7 +53,7 @@ export function ClientShell({
     <div className={cn("client-shell", bodyFont.variable, displayFont.variable)}>
       <div className={cn("client-workspace-content", contentClassName)}>
         <ClientWorkspaceChrome account={account} menuUrl={menuUrl} />
-        <main id="client-main">{children}</main>
+        <main id="client-main"><ClientAccessGate>{children}</ClientAccessGate></main>
         <footer className="client-footer"><span>MG&CO TECHNOLOGIES INC.</span><span>Client dashboard</span></footer>
       </div>
     </div>

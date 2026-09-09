@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useClientView } from "@/components/client/client-workspace";
+import { useClientAccess } from "@/components/client/client-access";
+import { featureForPath } from "@/lib/client-controls";
 import { clientHome } from "@/lib/client-workspace";
 import {
   ClientHero,
@@ -402,10 +404,11 @@ export default function ClientDashboardPage() {
   const clientId = client?.id || "";
   const isRestaurantClient = (client?.industry || "").trim().toLowerCase() === "restaurant";
   const view = useClientView();
+  const { data: workspace, allowed, refresh: refreshAccess } = useClientAccess();
   useEffect(() => {
     const home = clientHome(client?.industry);
-    if (client && home !== "/client/dashboard" && !window.location.hash) router.replace(home);
-  }, [client, router]);
+    if (client && workspace && !workspace.settings.frozen && (!featureForPath(home) || allowed(featureForPath(home)!)) && home !== "/client/dashboard" && !window.location.hash) router.replace(home);
+  }, [client, router, workspace]);
 
   async function refreshCalendar(cid: string) {
     if (!cid) return;
@@ -597,41 +600,27 @@ export default function ClientDashboardPage() {
     }
   }
 
-  async function loadMeAndClient() {
-    setLoading(true);
-    const { data: authData } = await supabase.auth.getUser();
-    const email = authData?.user?.email || "";
-    setMeEmail(email);
-    if (!email) return void setLoading(false);
-    const { data: clientRow } = await supabase.from("clients").select("id,business_name,owner_email,industry,phone_number,status").eq("owner_email", email).limit(1).maybeSingle();
-    if (!clientRow) return void setLoading(false);
-    setClient(clientRow as ClientRow);
-    const { data: intRow } = await supabase.from("integrations").select("retell_connected,google_calendar_connected,google_calendar_embed_url,google_calendar_id,restaurant_menu_url").eq("client_id", clientRow.id).limit(1).maybeSingle();
-    setIntegration((intRow as IntegrationRow) || null);
+  async function loadMeAndClient() { await refreshAccess(); }
+
+  useEffect(() => {
+    if (!workspace) { setClient(null); setIntegration(null); return; }
+    setMeEmail(workspace.client.owner_email || "");
+    setClient(workspace.client as ClientRow);
+    setIntegration(workspace.integration);
     setLoading(false);
-    await Promise.all([
-      refreshWeeklyAnalysis(clientRow.id),
-      refreshClientReports(clientRow.id),
-      refreshVoiceAgent(),
-      refreshFeedbackHistory(),
-    ]);
-    if (intRow?.google_calendar_connected) await refreshCalendar(clientRow.id);
-    const isRest = (clientRow.industry || "").trim().toLowerCase() === "restaurant";
-    if (isRest) {
-      await Promise.all([refreshReservations(), refreshMenuClickStats(), refreshSiteStats()]);
-    }
-  }
-
-  useEffect(() => {
-    loadMeAndClient();
+    const cid = workspace.client.id;
+    if (allowed("reports")) { void refreshWeeklyAnalysis(cid); void refreshClientReports(cid); }
+    else { setClientReports([]); setWeeklyReport(null); }
+    if (allowed("voice")) void refreshVoiceAgent();
+    if (allowed("support")) void refreshFeedbackHistory();
+    if (allowed("calendar") && workspace.integration.google_calendar_connected) void refreshCalendar(cid);
+    else setEvents([]);
+    if (allowed("reservations")) void refreshReservations();
+    else setReservations([]);
+    if (allowed("smart_menu")) { void refreshMenuClickStats(); void refreshSiteStats(); }
+    // Each server refresh re-applies current permissions and refreshes allowed data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (!clientId || !integration?.google_calendar_connected) return;
-    refreshCalendar(clientId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId, integration?.google_calendar_connected]);
+  }, [workspace]);
 
   useEffect(() => {
     if (!clientId) return;
@@ -718,7 +707,7 @@ export default function ClientDashboardPage() {
 
       {client ? (
         <>
-          {view === "overview" && isRestaurantClient ? <ClientPanel className="client-menu-ribbon">
+          {view === "overview" && isRestaurantClient && allowed("smart_menu") ? <ClientPanel className="client-menu-ribbon">
             <div className="client-menu-identity"><span className="client-menu-icon"><UtensilsCrossed size={22} /></span><div><h2>Smart Menu {integration?.restaurant_menu_url ? <span className="client-live-dot" title="Live" /> : null}</h2><p>{integration?.restaurant_menu_url ? "Ready for your guests" : "Menu link not set up yet"}</p></div></div>
             <a className="client-menu-number" href="#smart-menu" aria-label="View Smart Menu analytics"><strong>{siteStats?.total30d ?? 0}</strong><span>visits · 30 days</span><small>{siteStats?.uniqueVisitors30d ?? 0} unique visitors <ChevronRight size={12} /></small></a>
             {integration?.restaurant_menu_url ? <button className={clientButtonClass()} onClick={() => handleMenuClick(integration.restaurant_menu_url!)}>Open Smart Menu <ArrowUpRight size={16} /></button> : <a href="#smart-menu" className={clientButtonClass()}>Menu details <ArrowUpRight size={16} /></a>}
@@ -726,7 +715,7 @@ export default function ClientDashboardPage() {
           {/* ── Restaurant Section ─────────────────────────────────────── */}
           {isRestaurantClient && (
             <>
-          <section hidden={!(view === "smart-menu")}>
+          {allowed("smart_menu") && (<section hidden={!(view === "smart-menu")}>
               {/* Smart Menu + Analytics row */}
               <ClientReveal delay={0.13} className="mt-6 grid gap-6 xl:grid-cols-[1fr_1fr]">
                 {/* Smart Menu Card */}
@@ -828,9 +817,9 @@ export default function ClientDashboardPage() {
                 </ClientPanel>
               </ClientReveal>
 
-          </section>
+          </section>)}
 
-              <section hidden={view !== "overview" && view !== "reservations"}>
+              {allowed("reservations") && (<section hidden={view !== "overview" && view !== "reservations"}>
               {/* Reservation System */}
               <ClientReveal delay={0.17} className="mt-6">
                 <ClientPanel className="p-5 sm:p-6">
@@ -939,16 +928,16 @@ export default function ClientDashboardPage() {
                   </div>
                 </ClientPanel>
               </ClientReveal>
-              </section>
+              </section>)}
             </>
           )}
 
-          {view === "overview" ? isRestaurantClient ? (
+          {view === "overview" && allowed("calendar") ? isRestaurantClient ? (
             <a href="#calendar" className="client-calendar-peek"><CalendarDays /><span><strong>Google Calendar</strong><small>{calendarStatus}</small></span><ArrowUpRight /></a>
           ) : (
-            <div className="mt-6"><ClientPanel className="p-6"><div className="flex items-center justify-between gap-4"><h2 className="client-display text-xl">Google Calendar</h2><a href="#calendar" className={clientButtonClass("ghost")}>View calendar <ArrowUpRight size={16} /></a></div><div className="mt-5 space-y-3">{events.filter(e => !dismissedEventIds.has(e.id)).slice(0, 3).map(e => <div key={e.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><h3 className="font-semibold">{e.summary || "Event"}</h3><p className="mt-1 text-xs text-slate-300">{formatEventTime(e)}</p>{e.location ? <p className="mt-1 text-xs text-slate-400">{e.location}</p> : null}</div>)}{!events.filter(e => !dismissedEventIds.has(e.id)).length ? <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-sm text-slate-300">{calendarError || (integration?.google_calendar_connected ? "No upcoming events in the next 60 days." : "Google Calendar is not connected yet.")}</p> : null}</div></ClientPanel><div className="client-service-links"><a href="#voice" className={clientButtonClass()}><Mic size={16} />Your Voice AI Agent</a><a href="#reports" className={clientButtonClass()}><FolderOpen size={16} />Reports & analytics</a><a href="#support" className={clientButtonClass()}><MessageSquare size={16} />Contact your team</a></div></div>
+            <div className="mt-6"><ClientPanel className="p-6"><div className="flex items-center justify-between gap-4"><h2 className="client-display text-xl">Google Calendar</h2><a href="#calendar" className={clientButtonClass("ghost")}>View calendar <ArrowUpRight size={16} /></a></div><div className="mt-5 space-y-3">{events.filter(e => !dismissedEventIds.has(e.id)).slice(0, 3).map(e => <div key={e.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><h3 className="font-semibold">{e.summary || "Event"}</h3><p className="mt-1 text-xs text-slate-300">{formatEventTime(e)}</p>{e.location ? <p className="mt-1 text-xs text-slate-400">{e.location}</p> : null}</div>)}{!events.filter(e => !dismissedEventIds.has(e.id)).length ? <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 text-sm text-slate-300">{calendarError || (integration?.google_calendar_connected ? "No upcoming events in the next 60 days." : "Google Calendar is not connected yet.")}</p> : null}</div></ClientPanel><div className="client-service-links">{allowed("voice") && <a href="#voice" className={clientButtonClass()}><Mic size={16} />Your Voice AI Agent</a>}{allowed("reports") && <a href="#reports" className={clientButtonClass()}><FolderOpen size={16} />Reports & analytics</a>}{allowed("support") && <a href="#support" className={clientButtonClass()}><MessageSquare size={16} />Contact your team</a>}</div></div>
           ) : null}
-          <section hidden={!(view === "calendar")}>
+          {allowed("calendar") && (<section hidden={!(view === "calendar")}>
           {/* ── Calendar & Events ──────────────────────────────────────── */}
           <ClientReveal delay={0.16} className="mt-6 grid gap-6 xl:grid-cols-[1.35fr_0.95fr]">
             <ClientPanel className="p-5 sm:p-6">
@@ -1014,9 +1003,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
-          </section>
+          </section>)}
 
-          <section hidden={!(view === "voice")}>
+          {allowed("voice") && (<section hidden={!(view === "voice")}>
           {/* ── Your Voice AI Agent (ElevenLabs) ───────────────────────── */}
           <ClientReveal delay={0.19} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1089,9 +1078,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
-          </section>
+          </section>)}
 
-          <section hidden={!(view === "reports")}>
+          {allowed("reports") && (<section hidden={!(view === "reports")}>
           {/* ── Weekly Intelligence ────────────────────────────────────── */}
           <ClientReveal delay={0.22} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1111,9 +1100,9 @@ export default function ClientDashboardPage() {
             </ClientPanel>
           </ClientReveal>
 
-          </section>
+          </section>)}
 
-          <section hidden={view !== "support"}>
+          {allowed("support") && (<section hidden={view !== "support"}>
           {/* ── Any feedback for the Team? ─────────────────────────────── */}
           <ClientReveal delay={0.26} className="mt-6">
             <ClientPanel className="p-5 sm:p-6">
@@ -1201,7 +1190,7 @@ export default function ClientDashboardPage() {
               )}
             </ClientPanel>
           </ClientReveal>
-          </section>
+          </section>)}
         </>
       ) : null}
     </ClientShell>

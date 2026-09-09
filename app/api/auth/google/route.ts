@@ -1,8 +1,11 @@
+import { requireTechOps } from "@/lib/auth/access";
 // app/api/auth/google/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { google } from "googleapis";
 
 export async function GET(req: NextRequest) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   const clientId = req.nextUrl.searchParams.get("clientId");
   if (!clientId) return NextResponse.json({ error: "Missing clientId" }, { status: 400 });
 

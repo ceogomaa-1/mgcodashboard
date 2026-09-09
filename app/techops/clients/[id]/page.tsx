@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { ClientDashboardControls } from '@/components/techops/client-dashboard-controls';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 
@@ -576,14 +577,14 @@ export default function TechOpsClientDetails() {
   return (
     <div className="min-h-screen bg-[#0A0A0A]">
       <div className="border-b border-white/5 bg-black/40 backdrop-blur-xl sticky top-0 z-50">
-        <div className="container mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="container mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link href="/techops/dashboard" className="text-gray-400 hover:text-white">
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <div>
-              <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-semibold text-white">{client.business_name}</h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl font-semibold text-white break-words">{client.business_name}</h1>
                 <Badge className={statusBadge(client.status)}>{client.status}</Badge>
               </div>
               <p className="text-gray-500 text-sm">{client.owner_email}</p>
@@ -612,6 +613,7 @@ export default function TechOpsClientDetails() {
       </div>
 
       <div className="container mx-auto px-6 py-8 space-y-6">
+        <ClientDashboardControls clientId={client.id} industry={client.industry} ownerEmail={client.owner_email} />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left: Business info */}
           <Card className="border-white/5 bg-white/[0.02]">
@@ -825,7 +827,7 @@ export default function TechOpsClientDetails() {
                       onClick={openElevenAssign}
                     >
                       <Activity className="w-4 h-4 mr-2" />
-                      {client.integrations?.elevenlabs_connected ? 'Reassign' : 'Assign the client their Voice Agent'}
+                      {client.integrations?.elevenlabs_connected ? 'Reassign' : 'Assign voice agent'}
                     </Button>
                   </div>
                 </div>

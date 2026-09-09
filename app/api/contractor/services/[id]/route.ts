@@ -1,7 +1,10 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const access = await requireClientFeature("contractor_services");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const { id } = await params;
     const supabase = await createClient();
@@ -32,6 +35,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const access = await requireClientFeature("contractor_services");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const { id } = await params;
     const supabase = await createClient();

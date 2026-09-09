@@ -1,7 +1,10 @@
+import { requireTechOps } from "@/lib/auth/access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export async function POST(req: Request) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   try {
     const { clientId } = await req.json();
 

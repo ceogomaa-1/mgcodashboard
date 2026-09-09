@@ -1,3 +1,4 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { Resend } from 'resend';
@@ -101,6 +102,8 @@ function buildProposalHtml(opts: {
 }
 
 export async function POST(req: NextRequest) {
+  const access = await requireClientFeature("contractor_jobs");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();

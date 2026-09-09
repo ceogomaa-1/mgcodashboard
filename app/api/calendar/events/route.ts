@@ -1,3 +1,5 @@
+import { requireTechOps } from "@/lib/auth/access";
+import { requireClientFeature } from "@/lib/client-controls-server";
 // app/api/calendar/events/route.ts
 import { NextResponse } from "next/server";
 import { google } from "googleapis";
@@ -88,6 +90,12 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const clientId = searchParams.get("clientId");
+    const staff = await requireTechOps();
+    if (!staff.ok) {
+      const access = await requireClientFeature("calendar");
+      if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+      if (clientId !== access.client.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const start = searchParams.get("start");
     const end = searchParams.get("end");
 

@@ -7,7 +7,7 @@ export default async function RetailLedgerPage() {
 
   if ("error" in res) {
     if (res.status === 401) redirect("/client/login");
-    if (res.status === 403) redirect("/dashboard");
+    if (res.status === 403) redirect("/client/dashboard#overview");
     if (res.status === 404) redirect("/dashboard");
     notFound();
   }

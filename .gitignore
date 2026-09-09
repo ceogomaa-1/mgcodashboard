@@ -44,3 +44,6 @@ next-env.d.ts
 node_modules/ 
 .next/ 
 .vercel
+
+# Supabase CLI local state
+supabase/.temp/

@@ -193,9 +193,16 @@ export async function GET(req: Request) {
       }
 
       // 1. Stamp app_metadata so getTechOpsMembers() finds them via auth scan
-      await supabaseAdmin.auth.admin.updateUserById(userId, {
+      const { error: roleError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
         app_metadata: { role: 'techops' },
       })
+      if (roleError) {
+        await supabase.auth.signOut()
+        return NextResponse.redirect(new URL('/techops/login?error=Unable_to_verify_staff_access', url.origin))
+      }
+      // The browser's RLS queries need the newly stamped, server-managed role.
+      const { error: refreshError } = await supabase.auth.refreshSession()
+      if (refreshError) return NextResponse.redirect(new URL('/techops/login?error=Please_sign_in_again', url.origin))
 
       // 2. Upsert into techops_members table (same pattern as sales_reps)
       await supabaseAdmin.from('techops_members').upsert(

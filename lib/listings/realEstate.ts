@@ -1,3 +1,4 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -9,6 +10,8 @@ export type RealEstateClient = {
 };
 
 export async function requireRealEstateClient() {
+  const access = await requireClientFeature("listings");
+  if (!access.ok) return { error: access.error, status: access.status };
   const supabase = await createClient();
 
   const { data: u, error: uErr } = await supabase.auth.getUser();

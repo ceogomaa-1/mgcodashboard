@@ -1,13 +1,13 @@
 // app/api/client/jarvis/requests/route.ts
 import { NextResponse } from "next/server";
-import { getClientByAuthEmail } from "@/lib/auth/access";
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET() {
-  const auth = await getClientByAuthEmail();
+  const auth = await requireClientFeature("rue");
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { data, error } = await supabaseAdmin

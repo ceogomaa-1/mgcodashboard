@@ -1,3 +1,4 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -13,6 +14,8 @@ function normalizeIndustry(value?: string | null) {
 }
 
 export async function requireHealthcareClient() {
+  const access = await requireClientFeature("healthcare");
+  if (!access.ok) return { error: access.error, status: access.status };
   const supabase = await createClient();
 
   const { data: u, error: uErr } = await supabase.auth.getUser();

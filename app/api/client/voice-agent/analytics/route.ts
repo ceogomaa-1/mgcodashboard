@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getClientByAuthEmail } from "@/lib/auth/access";
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ type Conversation = {
 };
 
 export async function GET() {
-  const auth = await getClientByAuthEmail();
+  const auth = await requireClientFeature("voice");
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   // Load assignment. Degrade gracefully if the columns aren't migrated yet.

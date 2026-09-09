@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useClientAccess } from "@/components/client/client-access";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,7 @@ function formatCurrency(n: number) {
 
 export default function ContractorDashboard() {
   const router = useRouter();
+  const { allowed } = useClientAccess();
   const supabase = useMemo(() => createClient(), []);
 
   const [loading, setLoading] = useState(true);
@@ -219,7 +221,7 @@ export default function ContractorDashboard() {
       </ClientReveal>
 
       <div className="client-section-heading"><div><h2>Job pipeline</h2><p>Your jobs, from first contact to finished work.</p></div><Button className={clientButtonClass("primary")} onClick={() => router.push("/client/contractor/jobs/new")}><Plus size={16} />New job</Button></div>
-      <div className="flex flex-wrap gap-3"><Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/services")}><Wrench size={16} />My services</Button><Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/portfolio")}><Images size={16} />Portfolio</Button></div>
+      <div className="flex flex-wrap gap-3">{allowed("contractor_services") && <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/services")}><Wrench size={16} />My services</Button>}{allowed("contractor_portfolio") && <Button className={clientButtonClass()} onClick={() => router.push("/client/contractor/portfolio")}><Images size={16} />Portfolio</Button>}</div>
 
       {/* Pipeline */}
       {loading ? (

@@ -163,8 +163,8 @@ export default function ContractorServices() {
         <Button className={clientButtonClass("primary")} onClick={() => { setShowForm(true); setEditingId(null); setError(""); }}>
           <Plus className="h-4 w-4" /> Add New Service
         </Button>
-        <Button className={clientButtonClass("ghost")} onClick={() => router.push("/client/contractor")}>
-          <ChevronRight className="h-4 w-4 rotate-180" /> Back to Pipeline
+        <Button className={clientButtonClass("ghost")} onClick={() => router.push("/client/dashboard#overview")}>
+          <ChevronRight className="h-4 w-4 rotate-180" /> Back to Overview
         </Button>
       </ClientReveal>
 

@@ -1,3 +1,4 @@
+import { requireTechOps } from "@/lib/auth/access";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -22,6 +23,8 @@ type IntegrationRow = {
 };
 
 export async function GET() {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -68,6 +71,10 @@ export async function GET() {
       integrations = (ints || []) as IntegrationRow[];
     }
 
+    const { data: settings, error: settingsError } = await supabase.from("client_dashboard_settings").select("client_id,frozen");
+    if (settingsError) return NextResponse.json({ error: "Client access settings are unavailable." }, { status: 503 });
+    const frozenByClient = new Map((settings || []).map(row => [row.client_id, row.frozen]));
+
     const byClientId = new Map<string, IntegrationRow>();
     for (const row of integrations) byClientId.set(row.client_id, row);
 
@@ -75,6 +82,7 @@ export async function GET() {
       const i = byClientId.get(c.id);
       return {
         ...c,
+        frozen: frozenByClient.get(c.id) === true,
         integrations: {
           retell_connected: !!i?.retell_connected,
           google_calendar_connected: !!i?.google_calendar_connected,

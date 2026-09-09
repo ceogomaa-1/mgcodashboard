@@ -1,3 +1,4 @@
+import { requireClientFeature } from "@/lib/client-controls-server";
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -40,6 +41,8 @@ async function sendReservationSMS(
 
 // GET: list reservations for current client (optionally filter by date)
 export async function GET(req: NextRequest) {
+  const access = await requireClientFeature("reservations");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -75,6 +78,8 @@ export async function GET(req: NextRequest) {
 
 // POST: create a new reservation
 export async function POST(req: NextRequest) {
+  const access = await requireClientFeature("reservations");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -135,6 +140,8 @@ export async function POST(req: NextRequest) {
 
 // PATCH: update reservation — status only OR full edit
 export async function PATCH(req: NextRequest) {
+  const access = await requireClientFeature("reservations");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -183,6 +190,8 @@ export async function PATCH(req: NextRequest) {
 
 // DELETE: permanently remove a reservation (client can only delete their own)
 export async function DELETE(req: NextRequest) {
+  const access = await requireClientFeature("reservations");
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const supabase = await createClient();
     const { data: { user }, error: authError } = await supabase.auth.getUser();

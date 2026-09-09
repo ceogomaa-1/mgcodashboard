@@ -1,3 +1,4 @@
+import { requireTechOps } from "@/lib/auth/access";
 // app/api/techops/clients/[id]/route.ts
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -10,6 +11,8 @@ export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
   const { id: clientId } = await params;
 
   if (!clientId || clientId === "undefined" || clientId === "null") {
