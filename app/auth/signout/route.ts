@@ -1,31 +1,15 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
+import { portalForPath } from '@/lib/supabase/portal';
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
+  const url = new URL(request.url);
+  const referer = request.headers.get('referer');
+  const source = referer ? new URL(referer) : url;
+  const portal = portalForPath(source.origin === url.origin ? source.pathname : '/client');
+  const supabase = await createClient(portal);
 
-  // Get the current user to determine which portal they came from
-  const { data: { user } } = await supabase.auth.getUser();
+  await supabase.auth.signOut({ scope: 'local' });
 
-  // Sign out
-  await supabase.auth.signOut();
-
-  // Determine redirect based on email domain or check which portal
-  // For now, we'll check if the email exists in clients table
-  let redirectUrl = '/techops/login'; // Default to TechOps
-
-  if (user?.email) {
-    const { data: client } = await supabase
-      .from('clients')
-      .select('owner_email')
-      .eq('owner_email', user.email)
-      .single();
-
-    if (client) {
-      // This is a client user
-      redirectUrl = '/client/login';
-    }
-  }
-
-  return NextResponse.redirect(new URL(redirectUrl, request.url));
+  return NextResponse.redirect(new URL(`/${portal}/login`, request.url), 303);
 }

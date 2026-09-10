@@ -1,14 +1,27 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 
 export default function ClientLoginPage() {
   const router = useRouter()
-  const supabase = useMemo(() => createClient(), [])
+  const supabase = useMemo(() => createClient('client'), [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const resume = async () => {
+      try {
+        const response = await fetch('/api/client/me', { cache: 'no-store' })
+        if (active && response.ok) router.replace('/client/dashboard')
+      } catch { /* Keep sign-in available when the network is offline. */ }
+    }
+    void resume()
+    window.addEventListener('pageshow', resume)
+    return () => { active = false; window.removeEventListener('pageshow', resume) }
+  }, [router])
 
   async function loginWithGoogle() {
     setLoading(true)

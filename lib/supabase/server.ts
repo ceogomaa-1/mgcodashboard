@@ -1,8 +1,10 @@
 import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
+import { portalCookieName, portalForRole, type Portal } from './portal'
 
-export async function createClient() {
+export async function createClient(selectedPortal?: Portal) {
   const cookieStore = await cookies()
+  const portal = selectedPortal ?? portalForRole((await headers()).get('x-mgco-portal'))
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
@@ -12,6 +14,7 @@ export async function createClient() {
   }
 
   return createServerClient(url, anonKey, {
+    cookieOptions: { name: portalCookieName(url, portal), path: '/', sameSite: 'lax' },
     cookies: {
       // Next.js 16: cookies() is async + cookie APIs changed.
       // Supabase SSR wants getAll/setAll.

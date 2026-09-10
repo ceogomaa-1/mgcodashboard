@@ -198,7 +198,7 @@ export default function TechOpsDashboardPage() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     router.push("/techops/login");
   }
 

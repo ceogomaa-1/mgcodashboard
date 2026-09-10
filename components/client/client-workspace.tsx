@@ -59,7 +59,7 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
     }
   }
   async function signOut() {
-    const { error: authError } = await supabase.auth.signOut();
+    const { error: authError } = await supabase.auth.signOut({ scope: 'local' });
     if (authError) { setError("Couldn't sign out. Please try again."); return; }
     router.push("/client/login");
   }

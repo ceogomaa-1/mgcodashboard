@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Shield, AlertCircle, ArrowLeft, Database } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 const TECHOPS_PASSCODE = 'mgco101';
 
@@ -22,16 +23,31 @@ function MicrosoftIcon() {
 }
 
 export default function TechOpsLogin() {
+  const router = useRouter();
   const [step, setStep] = useState<'passcode' | 'auth'>('passcode');
   const [passcode, setPasscode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const supabase = createClient();
+  const supabase = createClient('techops');
+
+  useEffect(() => {
+    let active = true;
+    const resume = async () => {
+      try {
+        const response = await fetch('/api/techops/me', { cache: 'no-store' });
+        if (active && response.ok) router.replace('/techops/dashboard');
+      } catch { /* Keep sign-in available when the network is offline. */ }
+    };
+    void resume();
+    window.addEventListener('pageshow', resume);
+    return () => { active = false; window.removeEventListener('pageshow', resume); };
+  }, [router]);
 
   // Catch OAuth errors from both hash (#error_description=) and query (?error=) params
   useEffect(() => {
     const verified = sessionStorage.getItem('techops_verified') === 'true';
+    if (verified) setStep('auth');
 
     const qParams = new URLSearchParams(window.location.search);
     const qError = qParams.get('error');

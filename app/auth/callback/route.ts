@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { portalForRole } from '@/lib/supabase/portal'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { isCrmUserAllowed } from '@/lib/crm/access'
 import { Resend } from 'resend'
@@ -133,19 +134,25 @@ export async function GET(req: Request) {
 
   const code = url.searchParams.get('code')
   const role = (url.searchParams.get('role') || '').toUpperCase()
-  const next = url.searchParams.get('next') || ''
+  const requestedNext = url.searchParams.get('next') || ''
+  const next = requestedNext.startsWith('/') && !requestedNext.startsWith('//') && !requestedNext.includes('\\') ? requestedNext : ''
 
   const techopsRedirect = next || '/techops/dashboard'
   const clientRedirect = next || '/client/dashboard'
   const salesRepRedirect = next || '/salesrep/dashboard'
 
   try {
-    const supabase = await createClient()
+    const supabase = await createClient(portalForRole(role))
 
     if (code) {
       const { error } = await supabase.auth.exchangeCodeForSession(code)
       if (error) {
-        await supabase.auth.signOut()
+        // Back can revisit an already consumed OAuth code. Keep a valid session.
+        const { data: existing } = await supabase.auth.getUser()
+        if (existing.user) {
+          const destination = role === 'TECHOPS' ? '/techops/dashboard' : role === 'SALESREP' ? '/salesrep/dashboard' : role === 'CRM' ? '/crm' : '/client/dashboard'
+          return NextResponse.redirect(new URL(destination, url.origin))
+        }
         const isOtpError =
           error.message.toLowerCase().includes('expired') ||
           error.message.toLowerCase().includes('invalid') ||
@@ -166,7 +173,7 @@ export async function GET(req: Request) {
 
     const { data } = await supabase.auth.getSession()
     if (!data?.session) {
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       const dest =
         role === 'TECHOPS' ? '/techops/login' : role === 'CRM' ? '/crm/login' : '/client/login'
       return NextResponse.redirect(new URL(dest, url.origin))
@@ -183,7 +190,7 @@ export async function GET(req: Request) {
     if (role === 'TECHOPS') {
       // Enforce domain: only @mgcotechnologies.com accounts are allowed
       if (!userEmail.toLowerCase().endsWith('@mgcotechnologies.com')) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         return NextResponse.redirect(
           new URL(
             `/techops/login?error=${encodeURIComponent('Access restricted to mgcotechnologies.com accounts')}`,
@@ -197,7 +204,7 @@ export async function GET(req: Request) {
         app_metadata: { role: 'techops' },
       })
       if (roleError) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         return NextResponse.redirect(new URL('/techops/login?error=Unable_to_verify_staff_access', url.origin))
       }
       // The browser's RLS queries need the newly stamped, server-managed role.
@@ -230,7 +237,7 @@ export async function GET(req: Request) {
     // @mgcotechnologies.com (+ CRM_ALLOWED_EMAILS) ──
     if (role === 'CRM') {
       if (!isCrmUserAllowed(data.session.user)) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: 'local' })
         return NextResponse.redirect(
           new URL(
             `/crm/login?error=${encodeURIComponent('Microsoft sign-in is restricted to mgcotechnologies.com accounts — use Sign in with Google instead')}`,

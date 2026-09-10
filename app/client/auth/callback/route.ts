@@ -13,13 +13,14 @@ export async function GET(request: Request) {
     return NextResponse.redirect(new URL("/client/login?error=invalid_link", url.origin));
   }
 
-  const supabase = await createClient();
+  const supabase = await createClient('client');
 
   // PKCE flow — Supabase sends a `code`
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
-      await supabase.auth.signOut();
+      const { data } = await supabase.auth.getUser();
+      if (data.user) return NextResponse.redirect(new URL('/client/dashboard', url.origin));
       return NextResponse.redirect(new URL("/client/login?error=invalid_link", url.origin));
     }
     return NextResponse.redirect(new URL("/client/dashboard", url.origin));
@@ -29,7 +30,8 @@ export async function GET(request: Request) {
   if (token_hash && type) {
     const { error } = await supabase.auth.verifyOtp({ token_hash, type });
     if (error) {
-      await supabase.auth.signOut();
+      const { data } = await supabase.auth.getUser();
+      if (data.user) return NextResponse.redirect(new URL('/client/dashboard', url.origin));
       return NextResponse.redirect(new URL("/client/login?error=invalid_link", url.origin));
     }
     return NextResponse.redirect(new URL("/client/dashboard", url.origin));

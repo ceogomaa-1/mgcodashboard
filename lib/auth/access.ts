@@ -1,6 +1,7 @@
 import { isTrustedTechOps } from "@/lib/client-controls";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import type { Portal } from '@/lib/supabase/portal';
 
 const techOpsEmails = (process.env.TECHOPS_EMAILS || "")
   .split(",")
@@ -46,8 +47,8 @@ type ClientByEmailOk = {
   client: ClientIdentity;
 };
 
-export async function requireAuthenticatedUser(): Promise<AuthenticatedUserOk | AccessError> {
-  const supabase = await createClient();
+export async function requireAuthenticatedUser(portal?: Portal): Promise<AuthenticatedUserOk | AccessError> {
+  const supabase = await createClient(portal);
   const { data, error } = await supabase.auth.getUser();
 
   if (error || !data.user) {
@@ -71,7 +72,7 @@ export async function requireAuthenticatedUser(): Promise<AuthenticatedUserOk | 
 
 // TechOps auth uses Microsoft OAuth (Azure AD) via Supabase — see app/techops/login/page.tsx
 export async function requireTechOps(): Promise<TechOpsOk | AccessError> {
-  const authRes = await requireAuthenticatedUser();
+  const authRes = await requireAuthenticatedUser('techops');
   if (!authRes.ok) return authRes;
 
   const { auth, user } = authRes;
@@ -99,7 +100,7 @@ export async function requireTechOps(): Promise<TechOpsOk | AccessError> {
 }
 
 export async function getClientByAuthEmail(): Promise<ClientByEmailOk | AccessError> {
-  const authRes = await requireAuthenticatedUser();
+  const authRes = await requireAuthenticatedUser('client');
   if (!authRes.ok) return authRes;
 
   const { auth } = authRes;
