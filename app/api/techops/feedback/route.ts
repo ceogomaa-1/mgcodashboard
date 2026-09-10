@@ -79,3 +79,46 @@ export async function PATCH(req: Request) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data, { status: 200 });
 }
+
+// DELETE — permanently remove a client feedback request and its uploaded files.
+export async function DELETE(req: Request) {
+  const auth = await requireTechOps();
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  let body: { id?: string } = {};
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (!body.id) return NextResponse.json({ error: "Missing feedback id" }, { status: 400 });
+
+  const { data: feedback, error: lookupError } = await supabaseAdmin
+    .from("client_feedback")
+    .select("id, attachments")
+    .eq("id", body.id)
+    .maybeSingle();
+
+  if (lookupError) return NextResponse.json({ error: lookupError.message }, { status: 500 });
+  if (!feedback) return NextResponse.json({ error: "Feedback request not found" }, { status: 404 });
+
+  const { error: deleteError } = await supabaseAdmin
+    .from("client_feedback")
+    .delete()
+    .eq("id", feedback.id);
+
+  if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 500 });
+
+  const paths = (Array.isArray(feedback.attachments) ? feedback.attachments as StoredAttachment[] : [])
+    .map((attachment) => attachment.path)
+    .filter((path): path is string => Boolean(path));
+
+  let attachmentCleanupFailed = false;
+  if (paths.length > 0) {
+    const { error } = await supabaseAdmin.storage.from(BUCKET).remove(paths);
+    attachmentCleanupFailed = Boolean(error);
+  }
+
+  return NextResponse.json({ deletedId: feedback.id, attachmentCleanupFailed }, { status: 200 });
+}

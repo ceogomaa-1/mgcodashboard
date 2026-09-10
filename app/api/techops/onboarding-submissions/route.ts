@@ -72,3 +72,30 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
+
+// DELETE — permanently remove an intake submission from TechOps, Sales, and reporting views.
+export async function DELETE(req: Request) {
+  const staffAccess = await requireTechOps();
+  if (!staffAccess.ok) return NextResponse.json({ error: staffAccess.error }, { status: staffAccess.status });
+
+  let body: { id?: string } = {};
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+
+  if (!body.id) return NextResponse.json({ error: 'Missing submission id' }, { status: 400 });
+
+  const { data, error } = await adminClient()
+    .from('onboarding_submissions')
+    .delete()
+    .eq('id', body.id)
+    .select('id')
+    .maybeSingle();
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
+
+  return NextResponse.json({ deletedId: data.id }, { status: 200 });
+}

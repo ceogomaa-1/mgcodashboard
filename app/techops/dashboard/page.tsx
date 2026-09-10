@@ -28,6 +28,7 @@ import {
   ExternalLink,
   MessageSquare,
   Paperclip,
+  Trash2,
 } from "lucide-react";
 
 type IntegrationRow = {
@@ -159,6 +160,7 @@ export default function TechOpsDashboardPage() {
   const [selectedSub, setSelectedSub] = useState<OnboardingSubmission | null>(null);
   const [statusFilter, setStatusFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [deletingSubmissionId, setDeletingSubmissionId] = useState<string | null>(null);
   const [noteInput, setNoteInput] = useState("");
 
   // Client Feedback box state
@@ -167,6 +169,7 @@ export default function TechOpsDashboardPage() {
   const [feedbackError, setFeedbackError] = useState("");
   const [feedbackFilter, setFeedbackFilter] = useState("all");
   const [updatingFeedbackId, setUpdatingFeedbackId] = useState<string | null>(null);
+  const [deletingFeedbackId, setDeletingFeedbackId] = useState<string | null>(null);
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, string>>({});
 
   function redirectIfSignedOut(res: Response) {
@@ -285,6 +288,47 @@ export default function TechOpsDashboardPage() {
       }
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  async function deleteSubmission(id: string, businessName: string) {
+    if (!confirm(`Permanently delete the onboarding request for "${businessName}"?\n\nIt will be removed from TechOps, Sales, and reporting views.`)) return;
+    setDeletingSubmissionId(id);
+    try {
+      const res = await fetch("/api/techops/onboarding-submissions", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (redirectIfSignedOut(res)) return;
+      if (!res.ok) { alert("Could not delete this onboarding request."); return; }
+      setSubmissions((current) => current.filter((submission) => submission.id !== id));
+      if (selectedSub?.id === id) setSelectedSub(null);
+    } finally {
+      setDeletingSubmissionId(null);
+    }
+  }
+
+  async function deleteFeedback(id: string, businessName: string | null) {
+    const label = businessName || "this client";
+    if (!confirm(`Permanently delete the feedback request from ${label}?\n\nThe request and its attached files will be removed from the client and TechOps views.`)) return;
+    setDeletingFeedbackId(id);
+    try {
+      const res = await fetch("/api/techops/feedback", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (redirectIfSignedOut(res)) return;
+      if (!res.ok) { alert("Could not delete this feedback request."); return; }
+      setFeedback((current) => current.filter((request) => request.id !== id));
+      setFeedbackNotes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    } finally {
+      setDeletingFeedbackId(null);
     }
   }
 
@@ -451,6 +495,14 @@ export default function TechOpsDashboardPage() {
                           className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs text-neutral-400 transition-colors hover:bg-white/10 hover:text-white"
                         >
                           <Eye className="h-3 w-3" /> View
+                        </button>
+                        <button
+                          onClick={() => deleteSubmission(sub.id, sub.business_name)}
+                          disabled={deletingSubmissionId === sub.id}
+                          aria-label={`Delete onboarding request for ${sub.business_name}`}
+                          className="flex items-center gap-1.5 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
                         </button>
                       </div>
                     </div>
@@ -659,6 +711,14 @@ export default function TechOpsDashboardPage() {
                           Reopen
                         </button>
                       )}
+                      <button
+                        onClick={() => deleteFeedback(f.id, f.business_name)}
+                        disabled={deletingFeedbackId === f.id}
+                        aria-label={`Delete feedback from ${f.business_name || "client"}`}
+                        className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                      >
+                        <span className="flex items-center gap-1"><Trash2 className="h-3 w-3" /> Delete</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -866,6 +926,13 @@ export default function TechOpsDashboardPage() {
                   className="mt-2 rounded-xl border border-violet-500/20 bg-violet-500/10 px-4 py-2 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/20 disabled:opacity-50"
                 >
                   Save Note
+                </button>
+                <button
+                  onClick={() => deleteSubmission(selectedSub.id, selectedSub.business_name)}
+                  disabled={deletingSubmissionId === selectedSub.id}
+                  className="ml-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                >
+                  <span className="flex items-center gap-1.5"><Trash2 className="h-3 w-3" /> Delete request</span>
                 </button>
               </div>
 
