@@ -169,6 +169,15 @@ export default function TechOpsDashboardPage() {
   const [updatingFeedbackId, setUpdatingFeedbackId] = useState<string | null>(null);
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, string>>({});
 
+  function redirectIfSignedOut(res: Response) {
+    if (res.status !== 401 && res.status !== 403) return false;
+    setError("");
+    setSubsError("");
+    setFeedbackError("");
+    router.replace("/techops/login");
+    return true;
+  }
+
   const stats = useMemo(() => {
     const total = clients.length;
     const cal = clients.filter((c) => !!c.integrations?.google_calendar_connected).length;
@@ -181,6 +190,7 @@ export default function TechOpsDashboardPage() {
 
   async function loadProfile() {
     const res = await fetch("/api/techops/me");
+    if (redirectIfSignedOut(res)) return;
     if (res.ok) setProfile(await res.json());
   }
 
@@ -194,7 +204,8 @@ export default function TechOpsDashboardPage() {
     setError("");
     try {
       const res = await fetch("/api/techops/clients/list", { cache: "no-store" });
-      if (!res.ok) { setError(await res.text() || "Failed to load clients"); setClients([]); setLoading(false); return; }
+      if (redirectIfSignedOut(res)) return;
+      if (!res.ok) { setError("Unable to load clients right now."); setClients([]); setLoading(false); return; }
       const json = await res.json();
       const list = Array.isArray(json) ? json : Array.isArray(json?.clients) ? json.clients : [];
       setClients(list);
@@ -211,6 +222,7 @@ export default function TechOpsDashboardPage() {
     setSubsError("");
     try {
       const res = await fetch("/api/techops/onboarding-submissions", { cache: "no-store" });
+      if (redirectIfSignedOut(res)) return;
       if (!res.ok) { setSubsError("Failed to load submissions"); setSubsLoading(false); return; }
       const json = await res.json();
       setSubmissions(Array.isArray(json) ? json : []);
@@ -226,6 +238,7 @@ export default function TechOpsDashboardPage() {
     setFeedbackError("");
     try {
       const res = await fetch("/api/techops/feedback", { cache: "no-store" });
+      if (redirectIfSignedOut(res)) return;
       if (!res.ok) { setFeedbackError("Failed to load feedback"); setFeedbackLoading(false); return; }
       const json = await res.json();
       const list: ClientFeedback[] = Array.isArray(json?.feedback) ? json.feedback : [];
@@ -310,10 +323,11 @@ export default function TechOpsDashboardPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-black via-black to-emerald-950/30">
-      <div className="mx-auto max-w-6xl px-6 py-10 text-white">
+      <div className="mx-auto max-w-6xl px-4 py-6 text-white sm:px-6 sm:py-10">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
             {/* My Profile button */}
             <button
               onClick={() => setShowProfile(true)}
@@ -328,8 +342,9 @@ export default function TechOpsDashboardPage() {
             <div className="h-12 w-12 rounded-2xl border border-white/10 bg-emerald-500/10 flex items-center justify-center">
               <div className="h-5 w-5 rounded-md bg-emerald-400/80" />
             </div>
-            <div>
-              <h1 className="text-3xl font-semibold tracking-tight">TechOps Dashboard</h1>
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">TechOps Dashboard</h1>
               <div className="mt-1 text-sm opacity-70">Manage clients + integrations status</div>
               <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
                 <span className={`rounded-full border px-3 py-1 ${pillClass("base")}`}>
@@ -344,12 +359,12 @@ export default function TechOpsDashboardPage() {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={load}>Refresh</Button>
-            <Button variant="secondary" onClick={() => router.push("/techops/ai-agent-playground")}>
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+            <Button variant="secondary" onClick={load} className="w-full sm:w-auto">Refresh</Button>
+            <Button variant="secondary" onClick={() => router.push("/techops/ai-agent-playground")} className="w-full whitespace-nowrap text-xs sm:w-auto sm:text-sm">
               AI Agent Playground
             </Button>
-            <Button onClick={() => router.push("/techops/clients/new")}>+ Add Client</Button>
+            <Button onClick={() => router.push("/techops/clients/new")} className="col-span-2 w-full sm:w-auto">+ Add Client</Button>
           </div>
         </div>
 
@@ -359,7 +374,7 @@ export default function TechOpsDashboardPage() {
 
         {/* ── NEW CLIENTS ONBOARD BOX ── */}
         <div className="mt-8 rounded-2xl border border-violet-500/20 bg-violet-500/5">
-          <div className="flex items-center justify-between border-b border-violet-500/15 px-6 py-4">
+          <div className="flex flex-col items-start gap-4 border-b border-violet-500/15 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10">
                 <Inbox className="h-4 w-4 text-violet-400" />
@@ -378,11 +393,11 @@ export default function TechOpsDashboardPage() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center gap-2 sm:w-auto">
               <select
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-violet-500/40 [&>option]:bg-zinc-800"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-violet-500/40 sm:flex-none [&>option]:bg-zinc-800"
               >
                 <option value="all">All Statuses</option>
                 {Object.entries(SUB_STATUS).map(([k, v]) => (
@@ -504,7 +519,7 @@ export default function TechOpsDashboardPage() {
 
         {/* ── CLIENT FEEDBACK BOX ── */}
         <div className="mt-8 rounded-2xl border border-cyan-500/20 bg-cyan-500/5">
-          <div className="flex items-center justify-between border-b border-cyan-500/15 px-6 py-4 flex-wrap gap-3">
+          <div className="flex flex-col items-start gap-4 border-b border-cyan-500/15 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-cyan-500/20 bg-cyan-500/10">
                 <MessageSquare className="h-4 w-4 text-cyan-400" />
@@ -523,11 +538,11 @@ export default function TechOpsDashboardPage() {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center gap-2 sm:w-auto">
               <select
                 value={feedbackFilter}
                 onChange={e => setFeedbackFilter(e.target.value)}
-                className="rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-cyan-500/40 [&>option]:bg-zinc-800"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-zinc-900/60 px-3 py-1.5 text-xs text-neutral-300 outline-none focus:border-cyan-500/40 sm:flex-none [&>option]:bg-zinc-800"
               >
                 <option value="all">All Statuses</option>
                 {Object.entries(FEEDBACK_STATUS).map(([k, v]) => (
