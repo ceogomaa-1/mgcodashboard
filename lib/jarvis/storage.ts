@@ -5,7 +5,7 @@
 import { randomUUID } from "crypto";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
-const BUCKET = "jarvis-attachments";
+export const BUCKET = "jarvis-attachments";
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
 
 export function safeFileName(name: string) {
@@ -17,12 +17,19 @@ export async function ensureJarvisAttachmentsBucket() {
   if (listErr) throw new Error(listErr.message);
 
   const exists = (buckets || []).some((bucket) => bucket.name === BUCKET);
-  if (exists) return;
+  if (exists) {
+    const { error } = await supabaseAdmin.storage.updateBucket(BUCKET, {
+      public: false, fileSizeLimit: MAX_FILE_SIZE_BYTES,
+      allowedMimeTypes: ["image/*", "video/mp4", "video/webm", "video/quicktime", "application/pdf", "application/json", "text/plain", "text/csv", "text/markdown"],
+    });
+    if (error) throw new Error(error.message);
+    return;
+  }
 
   const { error: createErr } = await supabaseAdmin.storage.createBucket(BUCKET, {
     public: false,
     fileSizeLimit: `${MAX_FILE_SIZE_BYTES}`,
-    allowedMimeTypes: ["image/*", "application/pdf", "application/json", "text/plain", "text/csv", "text/markdown"],
+    allowedMimeTypes: ["image/*", "video/mp4", "video/webm", "video/quicktime", "application/pdf", "application/json", "text/plain", "text/csv", "text/markdown"],
   });
 
   if (createErr && !/already exists/i.test(createErr.message) && !/duplicate/i.test(createErr.message)) {

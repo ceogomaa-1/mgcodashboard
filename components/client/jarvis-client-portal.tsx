@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { RueActivityFeed } from "@/components/client/jarvis-activity-feed";
 
@@ -57,7 +58,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
       id: "welcome",
       role: "assistant",
       content:
-        "Hi, I am Rue. Tell me what you want changed on your website, like menu prices, photos, wording, hours, promos, or a full update brief. Attach PDFs, CSVs, text files, or images when useful.",
+        "Hi, I am Rue. Tell me what you want changed on your website, including text, colors, sections, pages, photos, videos, menu prices, or hours. Attach images, MP4/WebM/MOV videos, or reference documents (up to 25 MB each).",
     },
   ]);
   const [sending, setSending] = useState(false);
@@ -125,7 +126,18 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
             .map((item) => ({ role: item.role, content: item.content }))
         )
       );
-      for (const file of localFiles) body.append("files", file);
+      const uploads = [];
+      const supabase = createClient();
+      for (const file of localFiles) {
+        if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} exceeds 25 MB. Use a hosted video link for larger videos.`);
+        const prepared = await fetch("/api/client/jarvis/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
+        const upload = await prepared.json();
+        if (!prepared.ok) throw new Error(upload.error || "Could not prepare upload.");
+        const { error } = await supabase.storage.from("jarvis-attachments").uploadToSignedUrl(upload.path, upload.token, file, { contentType: file.type });
+        if (error) throw new Error(error.message);
+        uploads.push({ name: file.name, path: upload.path });
+      }
+      body.append("uploads", JSON.stringify(uploads));
 
       const res = await fetch("/api/client/jarvis", {
         method: "POST",
@@ -146,6 +158,8 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
     } catch (err) {
       const messageText = err instanceof Error ? err.message : "Rue is temporarily unavailable.";
       setError(messageText);
+      setInput(message);
+      setFiles(localFiles);
       setMessages((prev) => [
         ...prev,
         {
@@ -312,7 +326,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept="image/*,.pdf,.csv,.txt,.md,.json,application/pdf,text/csv,text/plain,application/json"
+                  accept="image/*,video/mp4,video/webm,video/quicktime,.pdf,.csv,.txt,.md,.json,application/pdf,text/csv,text/plain,application/json"
                   className="hidden"
                   onChange={(event) => addFiles(event.target.files)}
                 />

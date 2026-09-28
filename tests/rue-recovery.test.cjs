@@ -1,0 +1,51 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loader = require('./load-ts.cjs');
+
+test('wrapped Supabase missing-object responses are distinguished from permission failures',async()=>{
+  const {isMissingStorageObject}=loader()('lib/storage-errors.ts');
+  assert.equal(await isMissingStorageObject({message:'{}',originalError:new Response(JSON.stringify({statusCode:'404',message:'Object not found',code:'NoSuchKey'}),{status:400})}),true);
+  assert.equal(await isMissingStorageObject({message:'{}',originalError:new Response(JSON.stringify({statusCode:'403',message:'Unauthorized'}),{status:400})}),false);
+});
+
+test('provider backpressure preserves Retry-After; permanent failures are not retried', async () => {
+  const {agentCompletion, AgentRetryableError, retryDelay} = loader()('lib/jarvis/retry.ts');
+  assert.equal(retryDelay('30'),30000);
+  assert.equal(retryDelay(new Date(90000).toUTCString(),30000),60000);
+  const before=global.fetch;
+  try {
+    global.fetch=async()=>new Response('{}',{status:429,headers:{'retry-after':'35'}});
+    await assert.rejects(agentCompletion({},'test',1000),e=>e instanceof AgentRetryableError && e.retryAfterMs===35000);
+    global.fetch=async()=>new Response('{}',{status:401});
+    await assert.rejects(agentCompletion({},'test',1000),e=>!(e instanceof AgentRetryableError) && e.message.includes('401'));
+    global.fetch=async()=>{throw new DOMException('timeout','TimeoutError')};
+    await assert.rejects(agentCompletion({},'test',1000),AgentRetryableError);
+  } finally {global.fetch=before;}
+});
+
+test('agent resumes staged files after a 429 without redoing or publishing partial changes',async()=>{
+  process.env.XAI_API_KEY='test';
+  const before=global.fetch;let checkpoint, calls=0, commits=0;
+  const github={getBranchHeadSha:async()=> 'base',getTree:async()=>[{path:'index.html',type:'blob',size:20}],getFile:async()=>({size:20,contentBase64:Buffer.from('<h1>Old</h1>').toString('base64')}),toBase64:s=>Buffer.from(s).toString('base64'),fromBase64:s=>Buffer.from(s,'base64').toString(),commitFiles:async(r,b,base,files)=>{commits++;assert.equal(base,'base');assert.equal(Buffer.from(files[0].contentBase64,'base64').toString(),'<h1>New</h1>');return {commitSha:'done',commitUrl:'url'}}};
+  const {runCodingAgent}=loader({'@/lib/github/api':github})('lib/jarvis/agent.ts');
+  const tool=(name,args)=>new Response(JSON.stringify({choices:[{message:{role:'assistant',tool_calls:[{id:'tool'+calls,type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}));
+  global.fetch=async()=>{calls++;if(calls===1)return tool('write_file',{path:'index.html',content:'<h1>New</h1>',message:'edit'});if(calls===2)return new Response('{}',{status:429});return tool('done',{summary:'Updated heading'});};
+  const input={repo:'owner/site',branch:'main',clientMessage:'Change heading',isRestaurant:false,attachments:[],resolveAttachment:async()=>null,saveCheckpoint:async c=>{checkpoint=structuredClone(c)}};
+  try {
+    await assert.rejects(runCodingAgent(input),e=>e.constructor.name==='AgentRetryableError');
+    assert.equal(commits,0);assert.equal(checkpoint.step,1);assert.equal(checkpoint.staged.length,1);
+    const result=await runCodingAgent({...input,checkpoint});assert.equal(result.lastCommitSha,'done');assert.equal(commits,1);
+    await runCodingAgent({...input,checkpoint});assert.equal(commits,1,'saved completed work must not commit twice');
+  }finally{global.fetch=before;}
+});
+
+test('visual editor rejects executable URLs, hostile selectors, CSS injection and oversized edits',()=>{
+  const {validateDocument}=loader()('lib/website-editor/schema.ts');
+  const patch={selector:'body > main:nth-of-type(1) > a:nth-of-type(1)',tag:'a',page:'/',originalText:'Hello',text:'Goodbye'};
+  assert.equal(validateDocument({version:1,patches:[patch]}).patches[0].text,'Goodbye');
+  for(const href of ['javascript:alert(1)','//attacker.test','https://user:password@site.test','/\\attacker.test'])assert.throws(()=>validateDocument({version:1,patches:[{...patch,href}]}));
+  assert.throws(()=>validateDocument({version:1,patches:[{...patch,selector:'script'}]}));
+  assert.throws(()=>validateDocument({version:1,patches:[{...patch,style:{backgroundColor:'url(https://attacker.test)'}}]}));
+  assert.throws(()=>validateDocument({version:1,patches:[{...patch,blocks:[{id:'x',kind:'script',text:'alert(1)'}]}]}));
+  assert.throws(()=>validateDocument({version:1,patches:[patch,patch]}));
+});

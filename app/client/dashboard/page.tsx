@@ -1,5 +1,6 @@
 "use client";
 
+import { WebsitePanel } from "@/components/client/website-panel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -707,6 +708,7 @@ export default function ClientDashboardPage() {
 
       {client ? (
         <>
+          {view === "overview" && <WebsitePanel />}
           {view === "overview" && isRestaurantClient && allowed("smart_menu") ? <ClientPanel className="client-menu-ribbon">
             <div className="client-menu-identity"><span className="client-menu-icon"><UtensilsCrossed size={22} /></span><div><h2>Smart Menu {integration?.restaurant_menu_url ? <span className="client-live-dot" title="Live" /> : null}</h2><p>{integration?.restaurant_menu_url ? "Ready for your guests" : "Menu link not set up yet"}</p></div></div>
             <a className="client-menu-number" href="#smart-menu" aria-label="View Smart Menu analytics"><strong>{siteStats?.total30d ?? 0}</strong><span>visits · 30 days</span><small>{siteStats?.uniqueVisitors30d ?? 0} unique visitors <ChevronRight size={12} /></small></a>

@@ -1,0 +1,199 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, ArrowUpRight, Check, ChevronUp, Eye, Globe, Image as ImageIcon, Layers3, Loader2, Monitor, MousePointer2, Plus, Redo2, Save, Smartphone, Sparkles, Square, Tablet, Trash2, Type, Undo2, Upload, Video, X } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { EMPTY_DOCUMENT, type EditorDocument, type EditorPatch, type EditorBlock } from "@/lib/website-editor/schema";
+
+type Selection = EditorPatch & { canEditText: boolean };
+type Asset = { storagePath: string; path: string; previewUrl: string };
+type Setup = { head: string; installed: boolean; websiteUrl: string; document: EditorDocument; draft?: { document: EditorDocument; baseSha: string; assets: Asset[] } };
+const fieldClass = "w-full rounded-xl border border-white/10 bg-white/[.045] px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/10";
+const smallButton = "rounded-lg border border-white/10 p-2 text-slate-300 transition hover:bg-white/10 disabled:opacity-30";
+async function request(body: unknown) {
+  const res = await fetch("/api/client/website-editor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json(); if (!res.ok) throw new Error(data.error || "Something went wrong. Please retry."); return data;
+}
+function colorHex(color?: string) {
+  if (color?.startsWith("#")) return color;
+  const rgb = color?.match(/\d+/g); return rgb?.length && rgb.length >= 3 ? "#" + rgb.slice(0, 3).map(n => Number(n).toString(16).padStart(2, "0")).join("") : "#ffffff";
+}
+
+export function WebsiteEditor() {
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [doc, setDoc] = useState<EditorDocument>(EMPTY_DOCUMENT);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [width, setWidth] = useState(0);
+  const [tab, setTab] = useState<"design" | "insert" | "changes">("design");
+  const [history, setHistory] = useState<EditorDocument[]>([]);
+  const [future, setFuture] = useState<EditorDocument[]>([]);
+  const [page, setPage] = useState("/");
+  const [pageInput, setPageInput] = useState("/");
+  const [frameVersion, setFrameVersion] = useState(0);
+  const [pending, setPending] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState(0);
+  const [blockKind, setBlockKind] = useState<EditorBlock["kind"]>("section");
+  const [blockText, setBlockText] = useState("Something wonderful starts here.");
+  const [blockUrl, setBlockUrl] = useState("");
+  const frame = useRef<HTMLIFrameElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const session = useRef("");
+  const docRef = useRef(doc); docRef.current = doc;
+  const dirty = history.length > 0;
+  const origin = setup ? new URL(setup.websiteUrl).origin : "";
+  const post = useCallback((type: string, data: object = {}) => {
+    if (origin) frame.current?.contentWindow?.postMessage({ channel: "mgco-editor", session: session.current, type, ...data }, origin);
+  }, [origin]);
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const res = await fetch("/api/client/website-editor"); const data: Setup & { error?: string } = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setSetup(data); setDoc(data.draft?.document || data.document); setAssets(data.draft?.assets || []);
+      if (data.draft) {
+        setSetup({ ...data, head: data.draft.baseSha }); setHistory([data.document]);
+        setNotice(data.draft.baseSha !== data.head ? "Your saved draft is open, but the live website has changed. Review the latest website before publishing." : "Welcome back. Your saved draft is ready.");
+        for (const asset of data.draft.assets || []) request({ action: "media", storagePath: asset.storagePath }).then(updated => setAssets(previous => previous.map(a => a.path === updated.path ? updated : a))).catch(() => setError("An uploaded draft asset expired. Please upload it again."));
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not open your website."); }
+  }, []);
+  useEffect(() => { session.current = crypto.randomUUID(); void load(); }, [load]);
+  useEffect(() => {
+    function receive(event: MessageEvent) {
+      const d = event.data;
+      if (event.origin !== origin || event.source !== frame.current?.contentWindow || d?.channel !== "mgco-editor" || d.session !== session.current) return;
+      if (d.type === "ready") setReady(true);
+      if (d.type === "selected") { setSelected(d.element); setTab("design"); }
+      if (d.type === "applied") setSkipped(d.skipped || 0);
+      if (d.type === "notice") setNotice(d.message);
+    }
+    window.addEventListener("message", receive); return () => window.removeEventListener("message", receive);
+  }, [origin]);
+  useEffect(() => {
+    if (!setup?.installed || ready) return;
+    const timer = setInterval(() => post("connect"), 1500);
+    return () => clearInterval(timer);
+  }, [setup?.installed, ready, post]);
+  useEffect(() => {
+    if (!ready) return;
+    const preview = JSON.parse(JSON.stringify(doc)) as EditorDocument;
+    const url = (value?: string) => assets.find(a => a.path === value)?.previewUrl || value;
+    for (const p of preview.patches) { if (p.src) p.src = url(p.src); for (const b of p.blocks || []) if (b.url) b.url = url(b.url); }
+    post("document", { document: preview });
+  }, [doc, assets, ready, post]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty && !saved) e.preventDefault(); };
+    window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, saved]);
+  useEffect(() => {
+    if (!pending) return;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/client/website-editor?deployment=" + pending);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === "READY") { setPending(null); setAssets([]); setNotice("Published. Your website is live."); setReady(false); setFrameVersion(n => n + 1); }
+        else if (["ERROR", "CANCELED"].includes(data.status)) { setPending(null); setError("Your changes were saved, but the website build did not finish. Your team can check the deployment."); }
+      } catch { /* Keep the honest publishing status while connectivity recovers. */ }
+    };
+    const timer = setInterval(poll, 5000); void poll(); return () => clearInterval(timer);
+  }, [pending]);
+  function change(next: EditorDocument) { setHistory(h => [...h.slice(-49), docRef.current]); setFuture([]); setDoc(next); setSaved(false); }
+  function patch(fields: Partial<EditorPatch>) {
+    if (!selected) return;
+    const current = doc.patches.find(p => p.selector === selected.selector && p.page === selected.page);
+    const value: EditorPatch = { selector: selected.selector, tag: selected.tag, originalText: selected.originalText, page: selected.page, ...current, ...fields };
+    change({ version: 1, patches: [...doc.patches.filter(p => p !== current), value] });
+  }
+  const current = selected ? doc.patches.find(p => p.selector === selected.selector && p.page === selected.page) : undefined;
+  function appearance(key: string, value: string) { patch({ style: { ...current?.style, [key]: value } }); }
+  function undo() { if (!history.length) return; setFuture(f => [doc, ...f]); setDoc(history[history.length - 1]); setHistory(h => h.slice(0, -1)); setSaved(false); }
+  function redo() { if (!future.length) return; setHistory(h => [...h, doc]); setDoc(future[0]); setFuture(f => f.slice(1)); setSaved(false); }
+  async function save(publish = false) {
+    if (!setup) return; setBusy(publish ? "Publishing" : "Saving draft"); setError("");
+    try {
+      const data = await request({ action: publish ? "publish" : "draft", document: doc, baseSha: setup.head, assets: assets.map(({ path, storagePath }) => ({ path, storagePath })) });
+      if (publish) { setSetup({ ...setup, head: data.head, document: doc }); setPending(data.head); setHistory([]); setFuture([]); setNotice("Changes saved. Your website is building…"); }
+      else { setSaved(true); setNotice("Draft saved privately. Your live website is unchanged."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save."); } finally { setBusy(""); }
+  }
+  async function reviewLatest() {
+    setBusy("Loading the latest website"); setError("");
+    try {
+      const res = await fetch("/api/client/website-editor"); const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setSetup(data); setSelected(null); setReady(false); setFrameVersion(n => n + 1);
+      setNotice("Your draft is now previewing the latest website. Check your changes carefully before publishing.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not load the latest website."); }
+    finally { setBusy(""); }
+  }
+  async function install() {
+    setBusy("Connecting your website"); setError("");
+    try { const result = await request({ action: "install" }); setSetup(s => s ? { ...s, installed: true, head: result.head } : s); setPending(result.head); setNotice("Preparing your website for visual editing. This usually takes a minute."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not connect."); } finally { setBusy(""); }
+  }
+  async function upload(file?: File) {
+    if (!file) return;
+    if (!/^(image\/(png|jpeg|webp|gif|avif)|video\/(mp4|webm|quicktime))$/.test(file.type) || file.size > 25 * 1024 * 1024) { setError("Choose a JPG, PNG, WebP, GIF, AVIF, MP4, WebM, or MOV up to 25 MB."); return; }
+    setBusy("Uploading media"); setError("");
+    try {
+      const response = await fetch("/api/client/jarvis/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
+      const signed = await response.json(); if (!response.ok) throw new Error(signed.error);
+      const { error: uploadError } = await createClient("client").storage.from("jarvis-attachments").uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type });
+      if (uploadError) throw uploadError;
+      const asset = await request({ action: "media", storagePath: signed.path }); setAssets(a => [...a, asset]);
+      if (selected && ["img", "video"].includes(selected.tag) && tab === "design") patch({ src: asset.path });
+      else { setBlockUrl(asset.path); setBlockKind(file.type.startsWith("video") ? "video" : "image"); setTab("insert"); }
+      setNotice("Upload ready. It becomes public only when you publish.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Upload failed."); } finally { setBusy(""); if (fileInput.current) fileInput.current.value = ""; }
+  }
+  function insertBlock() {
+    if (!selected) { setNotice("Select a website element first. Your new block will go immediately after it."); return; }
+    if (["button", "image", "video"].includes(blockKind) && !blockUrl) { setError("Add a link or upload media first."); return; }
+    patch({ blocks: [...(current?.blocks || []), { id: crypto.randomUUID(), kind: blockKind, text: blockText, ...(blockUrl ? { url: blockUrl } : {}) }] });
+  }
+  const frameUrl = setup ? new URL(page, setup.websiteUrl).href : "";
+  return <main className="flex min-h-screen flex-col bg-[#101115] text-slate-100" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
+    <header className="flex min-h-20 flex-wrap items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
+      <div className="flex items-center gap-4"><Link href="/client/dashboard" aria-label="Back to dashboard" className={smallButton}><ArrowLeft size={18}/></Link><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300"><Layers3 size={21}/></div><div><h1 className="text-base font-semibold tracking-tight">Website Studio <span className="ml-2 rounded border border-indigo-400/20 px-1.5 py-0.5 text-[9px] uppercase tracking-widest text-indigo-300">Private</span></h1><p className="mt-1 text-xs text-slate-500">Your website. Your creative space.</p></div></div>
+      <div className="flex items-center gap-2"><button aria-label="Undo" onClick={undo} disabled={!history.length || !!busy} className={smallButton}><Undo2 size={17}/></button><button aria-label="Redo" onClick={redo} disabled={!future.length || !!busy} className={smallButton}><Redo2 size={17}/></button><span className="mx-2 h-6 w-px bg-white/10"/><button onClick={() => save()} disabled={!dirty || !!busy} className="flex items-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium disabled:opacity-40">{saved ? <Check size={15}/> : <Save size={15}/>} Save draft</button><button onClick={() => save(true)} disabled={!dirty || !ready || !!busy || !!pending || skipped > 0} className="flex items-center gap-2 rounded-xl bg-indigo-400 px-5 py-2.5 text-xs font-semibold text-[#101115] hover:bg-indigo-300 disabled:opacity-40">{pending || busy ? <Loader2 size={15} className="animate-spin"/> : <ArrowUpRight size={15}/>} {pending ? "Publishing…" : "Publish changes"}</button></div>
+    </header>
+    {(error || notice || busy) && <div role={error ? "alert" : "status"} className={`flex items-center justify-between gap-3 border-b px-6 py-3 text-xs ${error ? "border-rose-400/20 bg-rose-400/10 text-rose-200" : "border-indigo-400/10 bg-indigo-400/5 text-indigo-200"}`}><span>{error || busy || notice}</span><button aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}><X size={15}/></button></div>}
+    <div className="flex flex-1 flex-col xl:flex-row">
+      <aside className="flex w-full flex-col border-b border-white/10 xl:w-72 xl:shrink-0 xl:border-b-0 xl:border-r">
+        <div className="grid grid-cols-3 gap-1 border-b border-white/10 p-3">{([['design', MousePointer2, 'Design'], ['insert', Plus, 'Insert'], ['changes', Layers3, 'Changes']] as const).map(([id, Icon, label]) => <button key={id} onClick={() => setTab(id)} className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs ${tab === id ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-white'}`}><Icon size={13}/>{label}</button>)}</div>
+        <div className="max-h-[45vh] space-y-6 overflow-y-auto p-5 xl:max-h-[calc(100vh-190px)]">
+          {tab === "design" && !selected && <div className="py-8"><div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-400/20 bg-indigo-400/5 text-indigo-300"><MousePointer2 size={22}/></div><h2 className="text-sm font-medium">Start with a click.</h2><p className="mt-3 text-xs leading-6 text-slate-400">Select text, an image, a button, or a section on your website. Make it yours right here.</p><div className="mt-8 rounded-xl border border-white/5 bg-white/[.025] p-4 text-xs leading-6 text-slate-500"><Sparkles size={16} className="mb-2 text-indigo-300"/>Everything stays in your preview until you choose Publish.</div></div>}
+          {tab === "design" && selected && <>
+            <div className="flex items-center justify-between"><div><p className="text-[10px] uppercase tracking-[.2em] text-slate-500">Selected element</p><h2 className="mt-2 text-sm font-medium capitalize">{selected.tag === "img" ? "Image" : selected.tag === "a" ? "Link" : selected.tag}</h2></div><button title="Select parent section" aria-label="Select parent section" onClick={() => post("parent")} className={smallButton}><ChevronUp size={16}/></button></div>
+            {selected.canEditText && <label className="block space-y-2 text-xs text-slate-400"><span>Text content</span><textarea rows={4} className={fieldClass} value={current?.text ?? selected.text ?? ""} onChange={e => patch({ text: e.target.value })}/></label>}
+            {selected.tag === "a" && <label className="block space-y-2 text-xs text-slate-400"><span>Link destination</span><input className={fieldClass} value={current?.href ?? selected.href ?? ""} onChange={e => patch({ href: e.target.value })} placeholder="https://… or /contact"/></label>}
+            {["img", "video"].includes(selected.tag) && <div className="space-y-3"><label className="block space-y-2 text-xs text-slate-400"><span>Media URL</span><input className={fieldClass} value={current?.src ?? selected.src ?? ""} onChange={e => patch({ src: e.target.value })}/></label><button onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-400/30 p-4 text-xs text-indigo-300"><Upload size={16}/> Replace with an upload</button>{selected.tag === "img" && <label className="block space-y-2 text-xs text-slate-400"><span>Image description</span><input className={fieldClass} value={current?.alt ?? selected.alt ?? ""} onChange={e => patch({ alt: e.target.value })}/></label>}</div>}
+            <div className="space-y-4 border-t border-white/10 pt-5"><h3 className="text-[10px] uppercase tracking-[.2em] text-slate-500">Appearance</h3>{([['color','Text color'],['backgroundColor','Background']] as const).map(([key,label]) => <label key={key} className="flex items-center justify-between text-xs text-slate-400">{label}<div className="flex items-center gap-2 rounded-lg border border-white/10 p-1.5"><span className="text-[10px] uppercase">{colorHex(current?.style?.[key] || selected.style?.[key])}</span><input aria-label={label} type="color" className="h-6 w-7 cursor-pointer bg-transparent" value={colorHex(current?.style?.[key] || selected.style?.[key])} onChange={e => appearance(key,e.target.value)}/></div></label>)}
+              <div className="grid grid-cols-2 gap-3">{([['fontSize','Text size'],['borderRadius','Corners'],['padding','Spacing']] as const).map(([key,label]) => <label key={key} className="space-y-2 text-xs text-slate-400"><span>{label} · px</span><input type="number" min={0} max={999} className={fieldClass} value={parseInt(current?.style?.[key] || selected.style?.[key] || "0") || 0} onChange={e => appearance(key,Math.max(0,Math.min(999,Number(e.target.value))) + "px")}/></label>)}</div>
+              <label className="block space-y-2 text-xs text-slate-400"><span>Alignment</span><select className={fieldClass} value={current?.style?.textAlign || selected.style?.textAlign || "left"} onChange={e => appearance("textAlign",e.target.value)}>{['left','center','right'].map(v => <option key={v} className="bg-[#17181f]">{v}</option>)}</select></label>
+            </div>
+            <div className="flex gap-2 border-t border-white/10 pt-5"><button onClick={() => patch({ hidden: !current?.hidden })} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-white/10 py-2.5 text-xs text-slate-400"><Eye size={14}/>{current?.hidden ? "Show element" : "Hide element"}</button><button title="Reset this element" aria-label="Reset this element" onClick={() => change({ version: 1, patches: doc.patches.filter(p => p !== current) })} className={smallButton}><Undo2 size={14}/></button></div>
+          </>}
+          {tab === "insert" && <><div><h2 className="text-sm font-medium">Make room for more.</h2><p className="mt-2 text-xs leading-6 text-slate-500">Add a block after your selected element. Use the up arrow in Design to select a whole section.</p></div><div className="grid grid-cols-2 gap-2">{([['section',Square,'Section'],['text',Type,'Text'],['button',ArrowUpRight,'Button'],['image',ImageIcon,'Image'],['video',Video,'Video']] as const).map(([kind,Icon,label]) => <button key={kind} onClick={() => setBlockKind(kind)} className={`flex items-center gap-2 rounded-xl border px-3 py-4 text-xs ${kind === blockKind ? 'border-indigo-400/50 bg-indigo-400/10 text-indigo-200' : 'border-white/10 text-slate-400'}`}><Icon size={17}/>{label}</button>)}</div><label className="block space-y-2 text-xs text-slate-400"><span>{["image","video"].includes(blockKind) ? "Description" : "Text"}</span><textarea rows={3} className={fieldClass} value={blockText} onChange={e => setBlockText(e.target.value)}/></label>{["button","image","video"].includes(blockKind) && <label className="block space-y-2 text-xs text-slate-400"><span>{blockKind === "button" ? "Destination" : "Media URL"}</span><input className={fieldClass} value={blockUrl} onChange={e => setBlockUrl(e.target.value)}/></label>}{["image","video"].includes(blockKind) && <button className="flex items-center gap-2 text-xs text-indigo-300" onClick={() => fileInput.current?.click()}><Upload size={15}/> Upload from your device</button>}<button onClick={insertBlock} disabled={!selected} className="flex w-full items-center justify-center gap-2 rounded-xl bg-white/10 py-3 text-xs font-medium disabled:opacity-30"><Plus size={15}/> Add {blockKind}</button>{(current?.blocks || []).map((b,i) => <div key={b.id} className="space-y-2 rounded-xl border border-white/10 p-3"><div className="flex items-center justify-between text-xs"><span className="capitalize">{b.kind} {i+1}</span><button aria-label="Remove inserted block" onClick={() => patch({blocks:current?.blocks?.filter(x => x.id !== b.id)})}><Trash2 size={13}/></button></div><input aria-label="Block text" className={fieldClass} value={b.text} onChange={e => patch({blocks:current?.blocks?.map(x => x.id === b.id ? {...x,text:e.target.value} : x)})}/>{b.url && <input aria-label="Block URL" className={fieldClass} value={b.url} onChange={e => patch({blocks:current?.blocks?.map(x => x.id === b.id ? {...x,url:e.target.value} : x)})}/>}<button className="text-xs text-slate-400 disabled:opacity-30" disabled={i === 0} onClick={() => {const blocks=[...(current?.blocks || [])];[blocks[i-1],blocks[i]]=[blocks[i],blocks[i-1]];patch({blocks});}}>Move up</button></div>)}</>}
+          {tab === "changes" && <><h2 className="text-sm font-medium">Your canvas, revised.</h2><button onClick={reviewLatest} disabled={!!busy} className="text-xs text-indigo-300">Review latest website with this draft</button><p className="text-xs leading-6 text-slate-500">{doc.patches.length} customized elements. Reset any element to its original website design.</p>{doc.patches.map(p => <div key={p.page+p.selector} className="rounded-xl border border-white/10 p-3"><div className="flex items-center justify-between text-xs"><span className="font-medium capitalize">{p.tag} <span className="text-slate-500">· {p.page}</span></span><button aria-label="Reset change" onClick={() => change({version:1,patches:doc.patches.filter(x => x !== p)})}><Trash2 size={13}/></button></div><p className="mt-2 truncate text-xs text-slate-500">{p.text || p.originalText || 'Appearance or media update'}</p></div>)}</>}
+        </div>
+        <div className="mt-auto hidden items-center gap-2 border-t border-white/10 p-5 text-[10px] text-slate-600 xl:flex"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400"/> Only your account can publish here</div>
+      </aside>
+      <section className="flex min-w-0 flex-1 flex-col bg-[#191a20]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3"><form className="flex items-center gap-2 text-xs text-slate-400" onSubmit={e => {e.preventDefault(); if (!/^\/(?!\/)/.test(pageInput) || /[?#\\]/.test(pageInput)) {setError('Enter a page path such as / or /about.');return;}setPage(pageInput);setReady(false);setSelected(null);}}><Globe size={14}/><span className="hidden sm:inline">{setup ? new URL(setup.websiteUrl).hostname : 'Your website'}</span><input aria-label="Page path" className="w-24 rounded-md border border-white/10 bg-transparent px-2 py-1.5 text-xs" value={pageInput} onChange={e => setPageInput(e.target.value)}/><button className="text-indigo-300">Go</button></form><div className="flex items-center gap-1 rounded-lg bg-black/20 p-1">{([[0,Monitor,'Desktop'],[768,Tablet,'Tablet'],[390,Smartphone,'Mobile']] as const).map(([value,Icon,label]) => <button aria-label={label} title={label} key={value} onClick={() => setWidth(value)} className={`rounded-md px-3 py-1.5 ${width === value ? 'bg-white/10 text-white' : 'text-slate-500'}`}><Icon size={15}/></button>)}</div></div>
+        <div className="relative flex min-h-[650px] flex-1 justify-center overflow-auto p-3 sm:p-7" style={{backgroundImage:'radial-gradient(#ffffff0b 1px, transparent 1px)',backgroundSize:'18px 18px'}}>
+          {!setup ? <div className="m-auto text-center"><Loader2 className="mx-auto animate-spin text-indigo-300"/><p className="mt-4 text-sm text-slate-400">{error ? 'Your website could not be opened.' : 'Opening your creative space…'}</p>{error && <button className="mt-4 text-sm text-indigo-300" onClick={load}>Retry connection</button>}</div> : !setup.installed ? <div className="m-auto max-w-md rounded-3xl border border-white/10 bg-[#15161b] p-10 text-center shadow-2xl"><Layers3 size={38} className="mx-auto text-indigo-300"/><h2 className="mt-6 text-2xl font-medium tracking-tight">Meet your new canvas.</h2><p className="mt-4 text-sm leading-7 text-slate-400">Connect visual editing to your website. Your visitors will keep seeing the normal site; this workspace is just for you.</p><button disabled={!!busy} onClick={install} className="mt-8 rounded-xl bg-indigo-400 px-6 py-3 text-sm font-semibold text-slate-950">Enable manual editing</button></div> : <div className="relative h-[calc(100vh-210px)] min-h-[600px] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white shadow-2xl transition-[width] duration-300" style={{width:width || '100%',maxWidth:'100%'}}><iframe key={frameVersion+page} ref={frame} title="Private website editing preview" src={frameUrl} onLoad={() => post("connect")} sandbox="allow-scripts allow-same-origin" referrerPolicy="origin" className="h-full w-full border-0"/>{!ready && <div className="absolute inset-0 flex items-center justify-center bg-[#15161b]/95 p-8"><div className="max-w-sm text-center"><Loader2 className="mx-auto animate-spin text-indigo-300"/><h2 className="mt-5 font-medium">{pending ? 'Preparing your website…' : 'Connecting the editing canvas…'}</h2><p className="mt-3 text-xs leading-6 text-slate-400">{pending ? 'Your changes are building. This view will refresh when they are live.' : 'If this takes longer than a minute, refresh the preview. Your team may need to enable embedding for this website.'}</p><button onClick={() => setFrameVersion(n=>n+1)} className="mt-5 text-xs text-indigo-300">Refresh preview</button></div></div>}</div>}
+        </div>
+        <footer className="flex items-center justify-between border-t border-white/5 px-6 py-3 text-[10px] text-slate-500"><span>{skipped ? `${skipped} changes no longer match the website. Reset them in Changes before publishing.` : ready ? 'Click anything to select · Select parent for sections · Changes stay private until published' : 'Private preview'}</span>{setup && <a href={setup.websiteUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1">View live site <ArrowUpRight size={11}/></a>}</footer>
+      </section>
+    </div><input ref={fileInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime" onChange={e=>upload(e.target.files?.[0])}/>
+  </main>;
+}

@@ -1,13 +1,16 @@
 // app/api/techops/clients/[id]/website-connection/route.ts
 import { NextResponse } from "next/server";
 import { requireTechOps } from "@/lib/auth/access";
+import { getBranchHeadSha } from "@/lib/github/api";
+import { getProject } from "@/lib/vercel/api";
+import { safeWebsiteUrl } from "@/lib/website-url";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 function jsonErr(msg: string, status = 400) {
   return NextResponse.json({ error: msg }, { status });
 }
 
-const GITHUB_ORG = process.env.GITHUB_ORG || "mgco-business";
+const GITHUB_ORG = process.env.GITHUB_ORG || "";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = await requireTechOps();
@@ -51,15 +54,24 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const notes = body.notes ? String(body.notes).trim() : null;
   const isEnabled = body.is_enabled !== false;
 
-  if (!githubRepo.includes("/")) {
+  if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(githubRepo)) {
     return jsonErr(`GitHub repo must be in "owner/repo" form, e.g. "${GITHUB_ORG}/client-site".`);
   }
-  if (!githubRepo.toLowerCase().startsWith(`${GITHUB_ORG.toLowerCase()}/`)) {
+  if (GITHUB_ORG && !githubRepo.toLowerCase().startsWith(`${GITHUB_ORG.toLowerCase()}/`)) {
     return jsonErr(`GitHub repo must belong to the ${GITHUB_ORG} org.`);
   }
   if (!vercelProjectId) {
     return jsonErr("Vercel project ID is required.");
   }
+
+  let websiteUrl = safeWebsiteUrl(body.website_url);
+  if (body.website_url && !websiteUrl) return jsonErr("Website URL must be a valid http or https address.");
+  try {
+    const [project] = await Promise.all([getProject(vercelProjectId, vercelTeamId || undefined), getBranchHeadSha(githubRepo, githubBranch)]);
+    if (!project.repo || project.repo.toLowerCase() !== githubRepo.toLowerCase()) return jsonErr("The Vercel project must be linked to the selected GitHub repository.");
+    if (project.productionBranch && project.productionBranch !== githubBranch) return jsonErr(`This project's production branch is ${project.productionBranch}. Select that branch for live website updates.`);
+    websiteUrl ||= project.websiteUrl;
+  } catch (error) { return jsonErr(error instanceof Error ? error.message : "Could not verify the website connection."); }
 
   const { data: client, error: clientErr } = await supabaseAdmin
     .from("clients")
@@ -77,6 +89,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (selErr) return NextResponse.json({ error: selErr.message }, { status: 500 });
 
   const payload = {
+    website_url: websiteUrl,
     github_repo: githubRepo,
     github_branch: githubBranch,
     vercel_project_id: vercelProjectId,
@@ -92,11 +105,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .from("client_website_connections")
       .update(payload)
       .eq("client_id", clientId);
+    if (updErr?.code === "23505") return jsonErr("This repository or project is already assigned to another client.", 409);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
   } else {
     const { error: insErr } = await supabaseAdmin
       .from("client_website_connections")
       .insert({ client_id: clientId, ...payload });
+    if (insErr?.code === "23505") return jsonErr("This repository or project is already assigned to another client.", 409);
     if (insErr) return NextResponse.json({ error: insErr.message }, { status: 500 });
   }
 

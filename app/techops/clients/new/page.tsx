@@ -123,7 +123,7 @@ export default function AddClient() {
       });
 
       alert(`Client created! Magic link sent to ${formData.owner_email}`);
-      router.push('/techops/dashboard');
+      router.push(`/techops/clients/${client.id}/edit`);
     } catch (err: any) {
       console.error('Error creating client:', err);
       setError(err.message || 'Failed to create client');

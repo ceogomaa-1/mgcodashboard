@@ -30,7 +30,7 @@ const STATUS_META: Record<RueRequest["status"], { label: string; className: stri
 
 function isNonTerminal(request: RueRequest) {
   if (request.status === "queued" || request.status === "working") return true;
-  if (request.status === "committed" && !request.completed_at) return true;
+  if (request.status === "committed") return true;
   return false;
 }
 
@@ -47,6 +47,17 @@ function relativeTime(iso: string) {
 export function RueActivityFeed() {
   const [requests, setRequests] = useState<RueRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState("");
+  async function retry(id: string) {
+    setRetrying(id); setRetryError("");
+    try {
+      const res = await fetch("/api/client/jarvis/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+      const data = await res.json(); if (!res.ok) throw new Error(data.error);
+      setRequests(rows => rows.map(r => r.id === id ? { ...r, status: "queued", error_message: null } : r));
+    } catch (e) { setRetryError(e instanceof Error ? e.message : "Could not retry this update."); }
+    finally { setRetrying(null); }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +112,7 @@ export function RueActivityFeed() {
 
   return (
     <div className="max-h-[54vh] space-y-3 overflow-y-auto px-4 py-4">
+      {retryError && <p role="alert" className="text-xs text-red-300">{retryError}</p>}
       {requests.map((request) => {
         const meta = STATUS_META[request.status] || STATUS_META.queued;
         const Icon = meta.icon;
@@ -126,6 +138,7 @@ export function RueActivityFeed() {
 
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-400/70">
               <span>{relativeTime(request.created_at)}</span>
+              {request.status === "failed" && !request.commit_sha && <button disabled={!!retrying} onClick={() => retry(request.id)} className="rounded-md border border-white/15 px-2 py-1 text-sky-200 disabled:opacity-40">{retrying === request.id ? "Resuming…" : "Retry update"}</button>}
               {request.commit_url ? (
                 <a
                   href={request.commit_url}

@@ -33,6 +33,7 @@ function getToken() {
 
 async function githubFetch(path: string, init?: RequestInit) {
   const res = await fetch(`${GITHUB_API_BASE}${path}`, {
+    signal: AbortSignal.timeout(15_000),
     ...init,
     headers: {
       Authorization: `Bearer ${getToken()}`,
@@ -119,6 +120,28 @@ export async function getBranchHeadSha(repo: string, branch: string): Promise<st
   return json.object?.sha || "";
 }
 
+/** Publish an entire request atomically. A concurrent branch update aborts instead of overwriting it. */
+export async function commitFiles(repo: string, branch: string, baseSha: string, files: Array<{ path: string; contentBase64: string | null }>, message: string) {
+  async function request(path: string, method = "GET", body?: unknown) {
+    const res = await githubFetch(`/repos/${repo}${path}`, {
+      method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.message || "GitHub commit failed.");
+    return json;
+  }
+  const base = await request(`/git/commits/${baseSha}`);
+  const tree = [];
+  for (const file of files) {
+    const blob = file.contentBase64 === null ? null : await request("/git/blobs", "POST", { content: file.contentBase64, encoding: "base64" });
+    tree.push({ path: file.path, mode: "100644", type: "blob", sha: blob?.sha || null });
+  }
+  const nextTree = await request("/git/trees", "POST", { base_tree: base.tree.sha, tree });
+  const commit = await request("/git/commits", "POST", { message, tree: nextTree.sha, parents: [baseSha] });
+  await request(`/git/refs/heads/${encodeURIComponent(branch)}`, "PATCH", { sha: commit.sha, force: false });
+  return { commitSha: commit.sha as string, commitUrl: `https://github.com/${repo}/commit/${commit.sha}` };
+}
+
 /** Full recursive file tree for a branch/ref. Used to power the agent's list_dir/search_repo tools. */
 export async function getTree(repo: string, ref: string): Promise<GithubTreeEntry[]> {
   const res = await githubFetch(`/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
@@ -140,18 +163,16 @@ export type GithubRepoSummary = {
 
 /** Lists every repo visible to GITHUB_TOKEN under the configured account (org or user). */
 export async function listRepos(): Promise<GithubRepoSummary[]> {
-  const account = process.env.GITHUB_ORG || "";
-  if (!account) throw new Error("Missing GITHUB_ORG.");
-
-  async function fetchList(kind: "orgs" | "users") {
-    const res = await githubFetch(`/${kind}/${encodeURIComponent(account)}/repos?per_page=100&sort=updated`);
-    if (!res.ok) return null;
-    const json = (await res.json().catch(() => null)) as unknown;
-    return Array.isArray(json) ? json : null;
+  const account = process.env.GITHUB_ORG?.toLowerCase();
+  const list: Record<string, unknown>[] = [];
+  for (let page = 1; ; page++) {
+    // /users/:name/repos only returns public repositories, even with authentication.
+    const res = await githubFetch(`/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member&page=${page}`);
+    const json = await res.json();
+    if (!res.ok || !Array.isArray(json)) throw new Error(json.message || "Could not list repositories. Check GITHUB_TOKEN repository access.");
+    list.push(...json.filter((r) => !account || r.owner?.login?.toLowerCase() === account));
+    if (!res.headers.get("link")?.includes('rel="next"')) break;
   }
-
-  const list = (await fetchList("orgs")) || (await fetchList("users"));
-  if (!list) throw new Error(`Could not list repos for account "${account}".`);
 
   return list.map((repo) => {
     const r = repo as Record<string, unknown>;

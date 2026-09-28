@@ -2,6 +2,8 @@
 // Manual retry/trigger for a Jarvis change request. Not on the primary path —
 // the chat route's after() callback is the primary trigger. This exists to
 // recover a job stuck in "working" (e.g. killed mid-run) or retry a "failed" one.
+import { after } from "next/server";
+import { loadWorkerState, dispatchJarvisJob } from "@/lib/jarvis/checkpoint";
 import { NextResponse } from "next/server";
 import { requireTechOps } from "@/lib/auth/access";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -39,13 +41,29 @@ export async function POST(req: Request) {
 
   const { data: job, error: fetchErr } = await supabaseAdmin
     .from("jarvis_change_requests")
-    .select("id,status")
+    .select("id,status,started_at,commit_sha")
     .eq("id", jobId)
     .maybeSingle();
 
   if (fetchErr) return NextResponse.json({ error: fetchErr.message }, { status: 500 });
   if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
 
+  if (body.resume) {
+    if (job.status === "queued") after(async () => {
+      const state = await loadWorkerState(jobId);
+      const delay = Math.max(0, (state.nextAttemptAt || 0) - Date.now());
+      if (delay) {
+        await new Promise(resolve => setTimeout(resolve, Math.min(delay, 120_000)));
+        await dispatchJarvisJob(jobId);
+        return;
+      }
+      await processJarvisJob(jobId);
+    });
+    return NextResponse.json({ accepted: true }, { status: 202 });
+  }
+  if (job.commit_sha || (job.status === "working" && Date.now() - Date.parse(job.started_at) < 360_000)) {
+    return NextResponse.json({ error: "This update is already publishing or still running." }, { status: 409 });
+  }
   if (job.status !== "queued") {
     if (!RETRYABLE_STATUSES.has(job.status)) {
       return NextResponse.json({ error: `Job is already '${job.status}' and is not retryable.` }, { status: 409 });
@@ -64,7 +82,7 @@ export async function POST(req: Request) {
         started_at: null,
         completed_at: null,
       })
-      .eq("id", jobId);
+      .eq("id", jobId).eq("status", job.status);
     if (resetErr) return NextResponse.json({ error: resetErr.message }, { status: 500 });
   }
 

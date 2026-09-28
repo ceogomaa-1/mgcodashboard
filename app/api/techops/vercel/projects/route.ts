@@ -11,8 +11,9 @@ export async function GET() {
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   try {
-    const projects = await listProjects();
-    return NextResponse.json({ projects }, { status: 200 });
+    const warnings: string[] = [];
+    const projects = await listProjects(warnings);
+    return NextResponse.json({ projects, warnings }, { status: 200 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to list Vercel projects.";
     return NextResponse.json({ error: message }, { status: 502 });

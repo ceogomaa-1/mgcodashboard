@@ -63,6 +63,7 @@ export default function EditClient() {
   });
 
   const [websiteConnection, setWebsiteConnection] = useState({
+    website_url: '',
     github_repo: '',
     github_branch: 'main',
     vercel_project_id: '',
@@ -78,9 +79,35 @@ export default function EditClient() {
     { fullName: string; defaultBranch: string }[]
   >([]);
   const [vercelProjects, setVercelProjects] = useState<
-    { id: string; name: string; accountId: string; repo: string | null }[]
+    { id: string; name: string; accountId: string; repo: string | null; websiteUrl: string | null; productionBranch: string | null }[]
   >([]);
   const [repoListError, setRepoListError] = useState('');
+
+  const [loadingProjects, setLoadingProjects] = useState(false);
+  const refreshProjects = async () => {
+    setLoadingProjects(true);
+    setRepoListError('');
+    try {
+      const [repoRes, projectRes] = await Promise.all([
+        fetch('/api/techops/github/repos'),
+        fetch('/api/techops/vercel/projects'),
+      ]);
+      const repoJson = await repoRes.json().catch(() => ({}));
+      const projectJson = await projectRes.json().catch(() => ({}));
+      if (repoRes.ok) setGithubRepos(repoJson.repos || []);
+      if (projectRes.ok) {
+        setVercelProjects(projectJson.projects || []);
+        if (projectJson.warnings?.length) setRepoListError(projectJson.warnings.join(' '));
+      }
+      if (!repoRes.ok || !projectRes.ok) {
+        setRepoListError(repoJson.error || projectJson.error || 'Could not load repositories or projects. Check account access and refresh.');
+      }
+    } catch (listErr) {
+      console.error('Error fetching repos/projects:', listErr);
+      setRepoListError('Could not load repositories or projects. Please refresh to retry.');
+    }
+    setLoadingProjects(false);
+  };
 
   useEffect(() => {
     const fetchClient = async () => {
@@ -111,6 +138,7 @@ export default function EditClient() {
           if (res.ok && json.connection) {
             setConnectionExists(true);
             setWebsiteConnection({
+              website_url: json.connection.website_url || '',
               github_repo: json.connection.github_repo || '',
               github_branch: json.connection.github_branch || 'main',
               vercel_project_id: json.connection.vercel_project_id || '',
@@ -123,22 +151,7 @@ export default function EditClient() {
           console.error('Error fetching website connection:', connErr);
         }
 
-        try {
-          const [repoRes, projectRes] = await Promise.all([
-            fetch('/api/techops/github/repos'),
-            fetch('/api/techops/vercel/projects'),
-          ]);
-          const repoJson = await repoRes.json().catch(() => ({}));
-          const projectJson = await projectRes.json().catch(() => ({}));
-          if (repoRes.ok) setGithubRepos(repoJson.repos || []);
-          if (projectRes.ok) setVercelProjects(projectJson.projects || []);
-          if (!repoRes.ok || !projectRes.ok) {
-            setRepoListError(repoJson.error || projectJson.error || 'Could not load repos/projects — type values manually below.');
-          }
-        } catch (listErr) {
-          console.error('Error fetching repos/projects:', listErr);
-          setRepoListError('Could not load repos/projects — type values manually below.');
-        }
+        await refreshProjects();
       } catch (err: any) {
         console.error('Error fetching client:', err);
         setError('Failed to load client data');
@@ -160,9 +173,10 @@ export default function EditClient() {
     setWebsiteConnection((prev) => ({
       ...prev,
       github_repo: fullName,
-      github_branch: repo?.defaultBranch || prev.github_branch,
-      vercel_project_id: matchingProject?.id || prev.vercel_project_id,
-      vercel_team_id: matchingProject?.accountId || prev.vercel_team_id,
+      github_branch: matchingProject?.productionBranch || repo?.defaultBranch || 'main',
+      vercel_project_id: matchingProject?.id || '',
+      vercel_team_id: matchingProject?.accountId?.startsWith('team_') ? matchingProject.accountId : '',
+      website_url: matchingProject?.websiteUrl || '',
     }));
   };
 
@@ -189,9 +203,11 @@ export default function EditClient() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Failed to save website connection.');
       setConnectionExists(true);
+      return true;
     } catch (err: any) {
       console.error('Error saving website connection:', err);
       setConnectionError(err.message || 'Failed to save website connection.');
+      return false;
     } finally {
       setSavingConnection(false);
     }
@@ -233,7 +249,7 @@ export default function EditClient() {
         .update({ restaurant_menu_url: isRestaurant ? formData.restaurant_menu_url : null })
         .eq('client_id', clientId);
 
-      await saveWebsiteConnection();
+      if (await saveWebsiteConnection() === false) throw new Error('Website connection could not be saved. Check the connection fields.');
 
       router.push(`/techops/clients/${clientId}`);
     } catch (err: any) {
@@ -392,6 +408,13 @@ export default function EditClient() {
                     in the mgco-business account — new ones show up here automatically.
                   </p>
 
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="outline" disabled={loadingProjects} onClick={refreshProjects}>
+                      {loadingProjects ? 'Refreshing…' : 'Refresh projects'}
+                    </Button>
+                    <span className="text-xs text-slate-400">{githubRepos.length} repositories · {vercelProjects.length} projects</span>
+                  </div>
+                  <p className="text-xs text-slate-400">Missing a project? The connected tokens must have access to its GitHub repository and Vercel team. Only accessible projects can be listed.</p>
                   {connectionError && (
                     <p className="text-xs text-red-400">{connectionError}</p>
                   )}
@@ -457,7 +480,10 @@ export default function EditClient() {
                             setWebsiteConnection((prev) => ({
                               ...prev,
                               vercel_project_id: value,
-                              vercel_team_id: project?.accountId || prev.vercel_team_id,
+                              vercel_team_id: project?.accountId?.startsWith('team_') ? project.accountId : '',
+                              github_repo: project?.repo || '',
+                              github_branch: project?.productionBranch || githubRepos.find(r => r.fullName === project?.repo)?.defaultBranch || 'main',
+                              website_url: project?.websiteUrl || '',
                             }));
                           }}
                         >
@@ -499,6 +525,14 @@ export default function EditClient() {
                       placeholder="team_..."
                       className="bg-slate-700 border-slate-600 text-white placeholder:text-slate-500"
                     />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="website_url" className="text-white">Client website URL</Label>
+                    <Input id="website_url" type="url" value={websiteConnection.website_url}
+                      onChange={(e) => handleConnectionChange('website_url', e.target.value)}
+                      placeholder="https://www.clientwebsite.com" className="bg-slate-700 border-slate-600 text-white" />
+                    <p className="text-xs text-slate-400">Opens from the client's Access your website panel. Use their public domain.</p>
                   </div>
 
                   <div className="space-y-2">

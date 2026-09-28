@@ -47,3 +47,6 @@ node_modules/
 
 # Supabase CLI local state
 supabase/.temp/
+
+# Local agent verification artifacts and private checkpoints
+/.codex/

@@ -20,6 +20,8 @@ export type VercelProjectSummary = {
   name: string;
   accountId: string;
   repo: string | null;
+  websiteUrl: string | null;
+  productionBranch: string | null;
 };
 
 function getToken() {
@@ -28,28 +30,59 @@ function getToken() {
   return token;
 }
 
-/** Lists every project visible to VERCEL_API_TOKEN, with its linked GitHub repo (if any). */
-export async function listProjects(): Promise<VercelProjectSummary[]> {
-  const search = new URLSearchParams({ limit: "100" });
-  if (process.env.VERCEL_TEAM_ID) search.set("teamId", process.env.VERCEL_TEAM_ID);
+type ProviderProject = { id: string; name: string; accountId: string; link?: { org?: string; repo?: string; productionBranch?: string }; targets?: { production?: { alias?: string[] } } };
 
-  const res = await fetch(`${VERCEL_API_BASE}/v9/projects?${search.toString()}`, {
-    headers: { Authorization: `Bearer ${getToken()}` },
-    cache: "no-store",
-  });
+async function vercelJson(path: string) {
+  const res = await fetch(`${VERCEL_API_BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error?.message || `Vercel request failed (${res.status})`);
+  return json;
+}
 
-  const json = (await res.json().catch(() => ({}))) as {
-    projects?: Array<{ id?: string; name?: string; accountId?: string; link?: { org?: string; repo?: string } }>;
-    error?: { message?: string };
-  };
-  if (!res.ok) throw new Error(json.error?.message || `Vercel project listing failed (${res.status})`);
-
-  return (json.projects || []).map((p) => ({
-    id: p.id || "",
-    name: p.name || "",
-    accountId: p.accountId || "",
+function projectSummary(p: ProviderProject): VercelProjectSummary {
+  const domain = p.targets?.production?.alias?.[0];
+  return { id: p.id, name: p.name, accountId: p.accountId,
     repo: p.link?.org && p.link?.repo ? `${p.link.org}/${p.link.repo}` : null,
-  }));
+    productionBranch: p.link?.productionBranch || null,
+    websiteUrl: domain ? `https://${domain}` : null };
+}
+
+/** Discover personal and team projects, following every pagination cursor. */
+export async function listProjects(warnings: string[] = []): Promise<VercelProjectSummary[]> {
+  const scopes = new Set<string>(["", ...(process.env.VERCEL_TEAM_ID ? [process.env.VERCEL_TEAM_ID] : [])]);
+  let cursor: string | undefined;
+  try {
+    do {
+      const page = await vercelJson(`/v2/teams?limit=100${cursor ? `&until=${cursor}` : ""}`);
+      for (const team of page.teams || []) scopes.add(team.id);
+      cursor = page.pagination?.next ? String(page.pagination.next) : undefined;
+    } while (cursor);
+  } catch (error) {
+    // Team-scoped tokens may not list memberships; the configured scope still works.
+    warnings.push(`Could not discover Vercel teams: ${error instanceof Error ? error.message : "check token access"}`);
+  }
+  const projects = new Map<string, VercelProjectSummary>();
+  for (const teamId of scopes) {
+    cursor = undefined;
+    try { do {
+      const search = new URLSearchParams({ limit: "100" });
+      if (teamId) search.set("teamId", teamId);
+      if (cursor) search.set("until", cursor);
+      const page = await vercelJson(`/v9/projects?${search}`);
+      for (const project of page.projects || []) projects.set(project.id, projectSummary(project));
+      cursor = page.pagination?.next ? String(page.pagination.next) : undefined;
+    } while (cursor); } catch (error) {
+      warnings.push(`Could not list projects in ${teamId || "personal scope"}: ${error instanceof Error ? error.message : "check token access"}`);
+    }
+  }
+  if (!projects.size && warnings.length) throw new Error(warnings.join(" "));
+  return [...projects.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function getProject(projectId: string, teamId?: string): Promise<VercelProjectSummary> {
+  const search = new URLSearchParams();
+  if (teamId) search.set("teamId", teamId);
+  return projectSummary(await vercelJson(`/v9/projects/${encodeURIComponent(projectId)}?${search}`));
 }
 
 /** Looks up the most recent deployment for a project matching a given commit sha. */
@@ -63,6 +96,7 @@ export async function getDeploymentByCommitSha(
 
   const res = await fetch(`${VERCEL_API_BASE}/v6/deployments?${search.toString()}`, {
     headers: { Authorization: `Bearer ${getToken()}` },
+    signal: AbortSignal.timeout(15_000),
     cache: "no-store",
   });
 
@@ -75,7 +109,7 @@ export async function getDeploymentByCommitSha(
 
   const deployments = json.deployments || [];
   const match =
-    deployments.find((d) => d.meta?.githubCommitSha === commitSha) || deployments[0] || null;
+    deployments.find((d) => d.meta?.githubCommitSha === commitSha) || null;
   if (!match) return null;
 
   return {
