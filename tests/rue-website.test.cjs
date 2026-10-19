@@ -67,11 +67,13 @@ test('Rue inability to complete after staging does not publish partial changes',
  await assert.rejects(agent.runCodingAgent(input),/Need more detail/);assert.equal(commits.length,0);
 });
 
-test('client website endpoint derives client ID from authentication and exposes only URL',async()=>{
+test('client website endpoint derives client ID from authentication and exposes only URL and frameability',async t=>{
  let observed=[];
+ const realFetch=globalThis.fetch;t.after(()=>{globalThis.fetch=realFetch;});
+ globalThis.fetch=async()=>new Response('',{headers:{'x-frame-options':'DENY'}});
  const db={from:()=>({select(v){observed.push(v);return this},eq(k,v){observed.push([k,v]);return this},maybeSingle:async()=>({data:{website_url:'https://example.com'},error:null})})};
  const route=loader({'@/lib/auth/access':{getClientByAuthEmail:async()=>({ok:true,client:{id:'own-client'}})},'@/lib/supabase/admin':{supabaseAdmin:db}})('app/api/client/website/route.ts');
- const response=await route.GET(new Request('https://dashboard/api/client/website?clientId=other'));assert.deepEqual(await response.json(),{websiteUrl:'https://example.com/'});assert.deepEqual(observed,['website_url',['client_id','own-client']]);
+ const response=await route.GET(new Request('https://dashboard/api/client/website?clientId=other'));assert.deepEqual(await response.json(),{websiteUrl:'https://example.com/',embeddable:false});assert.deepEqual(observed,['website_url',['client_id','own-client']]);
 });
 
 test('Rue chat queues only a tool-requested edit and binds it to authenticated client connection',async t=>{

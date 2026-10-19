@@ -2,19 +2,15 @@
 
 import { ClientAccessGate } from "./client-access";
 import type { ReactNode } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { Plus_Jakarta_Sans, Space_Grotesk } from "next/font/google";
+import Link from "next/link";
+import { MoreHorizontal } from "lucide-react";
+import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { ClientWorkspaceChrome, type WorkspaceClient } from "./client-workspace";
 
-const bodyFont = Plus_Jakarta_Sans({
+const bodyFont = Inter({
   subsets: ["latin"],
   variable: "--font-client-body",
-});
-
-const displayFont = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-client-display",
 });
 
 export function clientButtonClass(kind: "primary" | "secondary" | "ghost" = "secondary") {
@@ -50,7 +46,8 @@ export function ClientShell({
   menuUrl?: string | null;
 }) {
   return (
-    <div className={cn("client-shell", bodyFont.variable, displayFont.variable)}>
+    <div className={cn("client-shell", bodyFont.variable)}>
+      <div className="client-backdrop" aria-hidden="true" />
       <div className={cn("client-workspace-content", contentClassName)}>
         <ClientWorkspaceChrome account={account} menuUrl={menuUrl} />
         <main id="client-main"><ClientAccessGate>{children}</ClientAccessGate></main>
@@ -69,17 +66,8 @@ export function ClientReveal({
   delay?: number;
   className?: string;
 }) {
-  const reducedMotion = useReducedMotion();
-  return (
-    <motion.div
-      initial={false}
-      animate={{ opacity: 1 }}
-      transition={{ duration: reducedMotion ? 0 : 0.2, delay: reducedMotion ? 0 : Math.min(delay, 0.1) }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
+  // A CSS entrance always settles at full opacity, even if JS animation frames are throttled.
+  return <div className={cn("client-reveal", className)} style={{ animationDelay: `${Math.min(delay, 0.3)}s` }}>{children}</div>;
 }
 
 export function ClientPanel({
@@ -94,6 +82,57 @@ export function ClientPanel({
   return <div className={cn("client-panel", glow && "client-panel-glow", className)}>{children}</div>;
 }
 
+/** A dashboard tile: title row with an optional round "more" action, then content. */
+export function ClientCard({
+  title,
+  action,
+  actionLabel,
+  extra,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  action?: string;
+  actionLabel?: string;
+  extra?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cn("client-panel client-card", className)}>
+      <header className="client-card-head">
+        <h2>{title}</h2>
+        <div className="client-card-head-extra">
+          {extra}
+          {action ? action.startsWith("#")
+            // Dashboard views switch on hashchange, which client-side Link navigation does not fire.
+            ? <a href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><MoreHorizontal size={14} /></a>
+            : <Link href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><MoreHorizontal size={14} /></Link> : null}
+        </div>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Copper status switch. Read-only switches describe a connection; they never change settings. */
+export function ClientToggle({ on, label, onChange }: { on: boolean; label: string; onChange?: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      aria-readonly={onChange ? undefined : true}
+      tabIndex={onChange ? 0 : -1}
+      onClick={onChange ? () => onChange(!on) : undefined}
+      className={cn("client-toggle", on && "is-on", !onChange && "is-readonly")}
+    >
+      <span />
+    </button>
+  );
+}
+
 export function ClientHero({
   eyebrow,
   title,
@@ -106,7 +145,7 @@ export function ClientHero({
   aside?: ReactNode;
 }) {
   return (
-    <ClientPanel className="client-welcome">
+    <div className="client-welcome">
       <div className="min-w-0">
         {eyebrow ? <div className="client-eyebrow">{eyebrow}</div> : null}
         <h1 className="client-display">
@@ -115,6 +154,6 @@ export function ClientHero({
         {subtitle ? <div className="client-welcome-subtitle">{subtitle}</div> : null}
       </div>
       {aside ? <div className="client-welcome-aside">{aside}</div> : null}
-    </ClientPanel>
+    </div>
   );
 }
