@@ -15,11 +15,10 @@ import {
   ClientPanel,
   ClientReveal,
   ClientShell,
-  ClientToggle,
   clientButtonClass,
   clientPillClass,
 } from "@/components/client/client-theme";
-import { CalendarDays, ArrowUpRight, FolderOpen, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Trash2, Search, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Tablet, Globe, ShieldAlert, FileText, BadgeCheck, SkipBack, SkipForward, Download } from "lucide-react";
+import { CalendarDays, ArrowUpRight, FolderOpen, RefreshCw, ExternalLink, UtensilsCrossed, Plus, X, Users, Clock, CheckCircle2, XCircle, AlertCircle, Pencil, Trash2, Search, Mic, MessageSquare, Send, Paperclip, Smartphone, Monitor, Tablet, Globe, ShieldAlert, FileText, BadgeCheck, Download } from "lucide-react";
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -433,18 +432,18 @@ export default function ClientDashboardPage() {
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
   const [clientReports, setClientReports] = useState<ClientReport[]>([]);
   const [clientReportsError, setClientReportsError] = useState<string | null>(null);
-  const [kpiIndex, setKpiIndex] = useState(0);
-  const [websiteConnected, setWebsiteConnected] = useState(false);
 
   // Restaurant state
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [resLoading, setResLoading] = useState(false);
+  const [resError, setResError] = useState<string | null>(null);
   const [showResForm, setShowResForm] = useState(false);
   const [resFilterDate, setResFilterDate] = useState('');
   const [resSearch, setResSearch] = useState('');
   const [editingReservation, setEditingReservation] = useState<Reservation | null>(null);
   const [menuClickStats, setMenuClickStats] = useState<{ total: number; byDay: Record<string, number> } | null>(null);
   const [siteStats, setSiteStats] = useState<SiteStats | null>(null);
+  const [siteError, setSiteError] = useState<string | null>(null);
 
   // Calendar
   const [calendarError, setCalendarError] = useState<string | null>(null);
@@ -482,11 +481,12 @@ export default function ClientDashboardPage() {
         const j = await res.json().catch(() => null);
         if (j?.code === "RECONNECT_REQUIRED") {
           setEvents([]);
-          setCalendarError("Calendar needs reconnection (ask TechOps).");
+          setCalendarError("Your calendar needs attention from your MG&CO team.");
           return;
         }
       }
-      const json = res.ok ? await res.json() : null;
+      if (!res.ok) throw new Error("Calendar unavailable");
+      const json = await res.json();
       const raw: CalendarEvent[] = Array.isArray(json?.events) ? json.events : [];
       const now = Date.now();
       const upcoming = raw
@@ -504,15 +504,19 @@ export default function ClientDashboardPage() {
       if (!upcoming.length && json?.warning) setCalendarError(json.warning);
     } catch {
       setEvents([]);
+      setCalendarError("Calendar temporarily unavailable. Please refresh to try again.");
     }
   }
 
   async function refreshSiteStats() {
+    setSiteError(null);
     try {
       const res = await fetch("/api/restaurant/site-visits", { cache: "no-store" });
-      if (res.ok) setSiteStats(await res.json());
+      if (!res.ok) throw new Error();
+      setSiteStats(await res.json());
     } catch {
-      // ignore
+      setSiteStats(null);
+      setSiteError("Menu analytics temporarily unavailable. Please refresh to try again.");
     }
   }
 
@@ -521,9 +525,9 @@ export default function ClientDashboardPage() {
     try {
       const res = await fetch("/api/client/voice-agent/analytics", { cache: "no-store" });
       if (res.ok) setVoiceAgent(await res.json());
-      else setVoiceAgent({ connected: false });
+      else setVoiceAgent({ connected: false, error: "Voice data temporarily unavailable. Please refresh to try again." });
     } catch {
-      setVoiceAgent({ connected: false });
+      setVoiceAgent({ connected: false, error: "Voice data temporarily unavailable. Please refresh to try again." });
     } finally {
       setVoiceLoading(false);
     }
@@ -580,7 +584,7 @@ export default function ClientDashboardPage() {
       setWeeklyReport((json?.report as WeeklyReport) || null);
     } catch (e: unknown) {
       setWeeklyReport(null);
-      setWeeklyError(e instanceof Error ? e.message : "Failed to load weekly analysis.");
+      setWeeklyError("Your report could not be loaded. Please refresh to try again.");
     } finally {
       setWeeklyLoading(false);
     }
@@ -596,19 +600,22 @@ export default function ClientDashboardPage() {
       setClientReports(Array.isArray(json?.reports) ? json.reports : []);
     } catch (e: unknown) {
       setClientReports([]);
-      setClientReportsError(e instanceof Error ? e.message : "Failed to load client reports.");
+      setClientReportsError("Your shared files could not be loaded. Please refresh to try again.");
     }
   }
 
   async function refreshReservations(date?: string) {
     setResLoading(true);
+    setResError(null);
     try {
       const url = date ? `/api/restaurant/reservations?date=${date}` : '/api/restaurant/reservations';
       const res = await fetch(url, { cache: 'no-store' });
-      const json = res.ok ? await res.json() : null;
+      if (!res.ok) throw new Error();
+      const json = await res.json();
       setReservations(Array.isArray(json?.reservations) ? json.reservations : []);
     } catch {
       setReservations([]);
+      setResError("Reservations could not be loaded. Please refresh to try again.");
     } finally {
       setResLoading(false);
     }
@@ -632,14 +639,16 @@ export default function ClientDashboardPage() {
   }
 
   async function handleStatusChange(id: string, status: Reservation['status']) {
+    setResError(null);
     try {
-      await fetch('/api/restaurant/reservations', {
+      const res = await fetch('/api/restaurant/reservations', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, status }),
       });
+      if (!res.ok) throw new Error();
       setReservations(prev => prev.map(r => r.id === id ? { ...r, status } : r));
-    } catch { /* ignore */ }
+    } catch { setResError("The reservation was not updated. Please try again."); }
   }
 
   async function handleDeleteReservation(id: string) {
@@ -759,7 +768,6 @@ export default function ClientDashboardPage() {
   const todaysReservations = reservations.filter(r => r.reservation_date === todayIso && r.status === "confirmed").sort((a, b) => a.reservation_time.localeCompare(b.reservation_time));
   const guestsToday = todaysReservations.reduce((n, r) => n + r.party_size, 0);
   const kpis = weeklyReport?.analysis_json?.kpis || [];
-  const kpi = kpis.length ? kpis[((kpiIndex % kpis.length) + kpis.length) % kpis.length] : null;
   const voiceWeekTotal = voiceLast7.reduce((n, d) => n + d.count, 0);
   const visitsWeekTotal = siteVisitsLast7.reduce((n, d) => n + d.count, 0);
   const latestFile = clientReports[0];
@@ -768,7 +776,7 @@ export default function ClientDashboardPage() {
   const alerts: { id: string; text: string; href: string; icon: typeof AlertCircle }[] = [];
   if (frozen) alerts.push({ id: "frozen", text: "Your account is frozen. Billing and support stay available.", href: "#support", icon: ShieldAlert });
   if (allowed("calendar") && calendarError) alerts.push({ id: "calendar", text: calendarError, href: "#calendar", icon: CalendarDays });
-  if (allowed("voice") && voiceAgent && !voiceAgent.connected) alerts.push({ id: "voice", text: "Your AI voice agent is being set up by your team.", href: "#voice", icon: Mic });
+  if (allowed("voice") && voiceAgent && !voiceAgent.connected && !voiceAgent.error) alerts.push({ id: "voice", text: "Your AI voice agent is being set up by your team.", href: "#voice", icon: Mic });
   if (allowed("voice") && voiceAgent?.error) alerts.push({ id: "voice-live", text: "Live voice data is temporarily unavailable.", href: "#voice", icon: Mic });
   if (allowed("reports") && weeklyReport) alerts.push({ id: "report", text: `New weekly report: ${weeklyReport.analysis_json?.summary?.title || `${shortDate(weeklyReport.week_start)} – ${shortDate(weeklyReport.week_end)}`}`, href: "#reports", icon: FileText });
   const viewTitle = ({ calendar: "Calendar", voice: "Voice AI Agent", reports: "Reports & files", support: "Team support", "smart-menu": "Smart Menu", reservations: "Reservations" } as Record<string, string>)[view];
@@ -801,8 +809,6 @@ export default function ClientDashboardPage() {
           {/* ── Overview ───────────────────────────────────────────────── */}
           {view === "overview" && (
             <div className="client-bento">
-              <ClientReveal className="span-2 row-2 flex"><WebsitePanel className="flex-1" onConnection={setWebsiteConnected} /></ClientReveal>
-
               {allowed("calendar") && (
                 <ClientReveal delay={0.04} className="flex">
                   <ClientCard className="flex-1" title="Next up" action="#calendar" actionLabel="Open calendar">
@@ -811,7 +817,7 @@ export default function ClientDashboardPage() {
                       <p className="mt-2 truncate text-[13px]">{nextEvent.summary || "Event"}</p>
                       <p className="client-faint text-[12px]">{eventWhen(nextEvent).day}{nextEvent.location ? ` · ${nextEvent.location}` : ""}</p>
                     </> : <>
-                      <div className="flex items-center gap-3"><CalendarDays className="h-6 w-6 text-[#f0c29c]" /><span className="client-mid">All clear</span></div>
+                      <div className="flex items-center gap-3"><CalendarDays className="h-6 w-6 text-[#f0c29c]" /><span className="client-mid">{calendarError ? "Unavailable" : integration?.google_calendar_connected ? "All clear" : "Getting ready"}</span></div>
                       <p className="client-faint mt-2 text-[12px]">{calendarError || (integration?.google_calendar_connected ? "No upcoming events in the next 60 days." : "Google Calendar is not connected yet.")}</p>
                     </>}
                   </ClientCard>
@@ -821,7 +827,7 @@ export default function ClientDashboardPage() {
               {isRestaurantClient && allowed("smart_menu") ? (
                 <ClientReveal delay={0.06} className="flex">
                   <ClientCard className="flex-1" title="Smart Menu" action="#smart-menu" actionLabel="Smart Menu analytics" extra={integration?.restaurant_menu_url ? <span className="client-site-badge live" style={{ position: "static" }}>Live</span> : null}>
-                    <p className="client-faint text-[12px]">{siteStats?.total30d ?? 0} visits · {siteStats?.uniqueVisitors30d ?? 0} unique (30 days)</p>
+                    <p className="client-faint text-[12px]">{siteError || (siteStats ? `${siteStats.total30d} visits · ${siteStats.uniqueVisitors30d} unique (30 days)` : "Loading menu analytics…")}</p>
                     {integration?.restaurant_menu_url
                       ? <button onClick={() => handleMenuClick(integration.restaurant_menu_url!)} className="client-pill client-pill-copper mt-3 self-start"><UtensilsCrossed size={13} />Open Smart Menu</button>
                       : <span className="client-pill mt-3 self-start">Menu link not set up yet</span>}
@@ -839,7 +845,7 @@ export default function ClientDashboardPage() {
               {allowed("voice") && (
                 <ClientReveal delay={0.08} className="row-2 flex">
                   <ClientCard className="flex-1" title="Voice AI Agent" action="#voice" actionLabel="Voice agent analytics" extra={voiceLoading ? <RefreshCw className="client-spin h-3.5 w-3.5 client-faint" /> : null}>
-                    {voiceAgent?.connected && voiceAgent.totals ? <>
+                    {voiceAgent?.connected && voiceAgent.totals && !voiceAgent.error ? <>
                       <p className="client-faint truncate text-[12px]">{voiceAgent.agent?.name || "Your AI receptionist"}</p>
                       <div className="mt-auto pt-4">
                         <div className="client-kv"><span>Conversations</span><strong>: {voiceAgent.totals.totalConversations}</strong></div>
@@ -848,62 +854,43 @@ export default function ClientDashboardPage() {
                         <div className="client-kv"><span>Inbound / outbound</span><strong>: {voiceAgent.totals.inbound} / {voiceAgent.totals.outbound}</strong></div>
                       </div>
                       <div className="client-white-card mt-4">
-                        <strong>{voiceAgent.error ? "Live data paused" : "Answering calls"}</strong>
+                        <strong>Call performance</strong>
                         <div className="client-progress"><span style={{ width: `${Math.min(100, Math.max(0, voiceAgent.totals.successRatePct))}%` }} /></div>
                         <p>{voiceAgent.totals.successRatePct}% successful · last 30 days</p>
                       </div>
-                    </> : <div className="client-empty">{voiceLoading ? "Loading your agent…" : "Your AI voice agent isn't set up yet. Your MG&CO team will connect it shortly."}</div>}
+                    </> : <div className="client-empty">{voiceLoading ? "Loading your agent…" : voiceAgent?.error ? "Voice data temporarily unavailable. Open voice analytics to retry." : "Your AI voice agent isn't set up yet. Your MG&CO team will connect it shortly."}</div>}
                   </ClientCard>
                 </ClientReveal>
               )}
 
               {allowed("reports") && (
                 <ClientReveal delay={0.1} className="row-2 flex">
-                  <ClientCard className="flex-1" title="Weekly Report" action="#reports" actionLabel="Reports & files">
-                    <div className="client-media">
-                      {kpi ? <>
-                        <small>{kpi.label}</small>
-                        <strong>{kpi.value}{kpi.unit ? <span className="ml-1 text-[14px] client-muted">{kpi.unit}</span> : null}</strong>
-                        <em>{kpi.changePercent === null ? "No change data" : `${kpi.changePercent > 0 ? "+" : ""}${kpi.changePercent}% vs previous period`}</em>
-                      </> : <><small>Weekly intelligence</small><strong>{weeklyLoading ? "…" : "Soon"}</strong><em>Your first report will appear here.</em></>}
+                  <ClientCard className="flex-1" title="Reports & files">
+                    <div className="client-report-summary">
+                      <FileText size={24} className="text-[#f0c29c]" />
+                      <div><h3>{weeklyLoading ? "Loading your report…" : weeklyError ? "Report temporarily unavailable" : weeklyReport?.analysis_json?.summary?.title || (weeklyReport ? "Your weekly report" : "Your first report is on its way")}</h3>
+                      <p>{weeklyReport ? weeklyReport.analysis_json?.summary?.periodLabel || `${shortDate(weeklyReport.week_start)} – ${shortDate(weeklyReport.week_end)}` : weeklyError ? "Open reports to retry." : "Your team’s weekly updates will appear here."}</p></div>
                     </div>
-                    <p className="mt-3 truncate text-[13px]">{weeklyReport?.analysis_json?.summary?.title || "Reports and analytics"}</p>
-                    <p className="client-faint truncate text-[11.5px]">{weeklyReport ? weeklyReport.analysis_json?.summary?.periodLabel || `${shortDate(weeklyReport.week_start)} – ${shortDate(weeklyReport.week_end)}` : `${clientReports.length} shared file${clientReports.length === 1 ? "" : "s"}`}</p>
-                    {kpis.length > 1 ? <>
-                      <div className="client-progress on-dark"><span style={{ width: `${((((kpiIndex % kpis.length) + kpis.length) % kpis.length + 1) / kpis.length) * 100}%` }} /></div>
-                      <div className="client-axis"><span>{shortDate(weeklyReport?.week_start)}</span><span>{shortDate(weeklyReport?.week_end)}</span></div>
-                    </> : null}
-                    <div className="client-transport">
-                      <button type="button" aria-label="Previous metric" disabled={kpis.length < 2} onClick={() => setKpiIndex(i => i - 1)}><SkipBack size={14} /></button>
-                      {latestFile?.download_url
-                        ? <a className="client-transport-main" href={latestFile.download_url} target="_blank" rel="noreferrer" aria-label={`Download ${latestFile.file_name}`} title={latestFile.file_name}><Download size={15} /></a>
-                        : <a className="client-transport-main" href="#reports" aria-label="Open reports"><FolderOpen size={15} /></a>}
-                      <button type="button" aria-label="Next metric" disabled={kpis.length < 2} onClick={() => setKpiIndex(i => i + 1)}><SkipForward size={14} /></button>
+                    {weeklyReport?.analysis_json?.summary?.subtitle && <p className="client-muted mt-3">{weeklyReport.analysis_json.summary.subtitle}</p>}
+                    {kpis.length > 0 && <dl className="client-report-metrics">{kpis.slice(0, 2).map(metric => <div key={metric.id}><dt>{metric.label}</dt><dd>{metric.value}{metric.unit ? ` ${metric.unit}` : ""}</dd></div>)}</dl>}
+                    <div className="client-report-actions">
+                      <a href="#reports" className={clientButtonClass("primary")}>View reports <ArrowUpRight size={16} /></a>
+                      {latestFile?.download_url && <a href={latestFile.download_url} target="_blank" rel="noreferrer" className={clientButtonClass()} aria-label={`Download ${latestFile.file_name}`}><Download size={16} />Latest file</a>}
                     </div>
+                    <p className="client-muted mt-3 text-sm">{clientReportsError ? "Shared files temporarily unavailable." : `${clientReports.length} shared file${clientReports.length === 1 ? "" : "s"}`}</p>
                   </ClientCard>
                 </ClientReveal>
               )}
 
-              <ClientReveal delay={0.12} className="flex">
-                <ClientCard className="flex-1" title="Connections">
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="client-muted">Website</span><ClientToggle on={websiteConnected} label="Website connection" /></div>
-                    {allowed("calendar") && <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="client-muted">Google Calendar</span><ClientToggle on={Boolean(integration?.google_calendar_connected)} label="Google Calendar connection" /></div>}
-                    {allowed("voice") && <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="client-muted">Voice agent</span><ClientToggle on={Boolean(voiceAgent?.connected || integration?.retell_connected)} label="Voice agent connection" /></div>}
-                    {isRestaurantClient && allowed("smart_menu") && <div className="flex items-center justify-between gap-3 text-[12.5px]"><span className="client-muted">Smart Menu</span><ClientToggle on={Boolean(integration?.restaurant_menu_url)} label="Smart Menu link" /></div>}
-                  </div>
-                </ClientCard>
-              </ClientReveal>
-
-              {(allowed("voice") || (isRestaurantClient && allowed("smart_menu"))) && (() => {
-                const useVoice = allowed("voice") && !(isRestaurantClient && allowed("smart_menu") && !voiceAgent?.connected);
+              {((allowed("voice") && voiceAgent?.connected && !voiceAgent.error) || (isRestaurantClient && allowed("smart_menu") && siteStats)) && (() => {
+                const useVoice = allowed("voice") && Boolean(voiceAgent?.connected && !voiceAgent.error);
                 const series = useVoice ? voiceLast7 : siteVisitsLast7;
                 return (
                   <ClientReveal delay={0.14} className="flex">
                     <ClientCard className="flex-1" title={useVoice ? "Calls this week" : "Menu visits"} action={useVoice ? "#voice" : "#smart-menu"} actionLabel="See details">
                       <div className="flex items-end justify-between gap-3">
                         <div><div className="client-mid">{useVoice ? voiceWeekTotal : visitsWeekTotal}</div><p className="client-faint text-[11px]">Last 7 days</p></div>
-                        <div className="text-right"><div className="text-[15px] font-medium">{useVoice ? `${voiceAgent?.totals?.successRatePct ?? 0}%` : siteStats?.uniqueVisitors30d ?? 0}</div><p className="client-faint text-[11px]">{useVoice ? "Success" : "Unique · 30d"}</p></div>
+                        <div className="text-right"><div className="text-[15px] font-medium">{useVoice ? `${voiceAgent?.totals?.successRatePct ?? 0}%` : siteStats?.uniqueVisitors30d ?? 0}</div><p className="client-faint text-[11px]">{useVoice ? "Success · 30d" : "Unique · 30d"}</p></div>
                       </div>
                       <div className="mt-auto pt-2"><LineChart values={series.map(d => d.count)} labels={series.map(d => d.label)} height={84} /></div>
                     </ClientCard>
@@ -914,45 +901,19 @@ export default function ClientDashboardPage() {
               {isRestaurantClient && allowed("reservations") ? (
                 <ClientReveal delay={0.16} className="flex">
                   <ClientCard className="flex-1" title="Today's reservations" action="#reservations" actionLabel="All reservations">
+                    {!resError && !resLoading && <p className="client-muted mb-3">{guestsToday} guests · {todaysReservations.length} confirmed booking{todaysReservations.length === 1 ? "" : "s"}</p>}
                     <div className="space-y-2">
                       {todaysReservations.slice(0, 3).map(r => <div key={r.id} className="client-chip-row"><span className="client-chip-bullet" /><span>{r.customer_name} · {r.party_size} {r.party_size === 1 ? "guest" : "guests"}</span><small>{fmtTime(r.reservation_time)}</small></div>)}
-                      {!todaysReservations.length && <div className="client-empty">{resLoading ? "Loading…" : "No reservations today yet."}</div>}
-                    </div>
-                  </ClientCard>
-                </ClientReveal>
-              ) : allowed("calendar") ? (
-                <ClientReveal delay={0.16} className="flex">
-                  <ClientCard className="flex-1" title="Upcoming" action="#calendar" actionLabel="Open calendar">
-                    <div className="space-y-2">
-                      {visibleEvents.slice(1, 4).map(e => <div key={e.id} className="client-chip-row"><span className="client-chip-bullet" /><span>{e.summary || "Event"}</span><small>{eventWhen(e).day === "Today" ? eventWhen(e).time : eventWhen(e).day}</small></div>)}
-                      {visibleEvents.length < 2 && <div className="client-empty">Nothing else on the calendar.</div>}
+                      {!todaysReservations.length && <div className="client-empty">{resLoading ? "Loading…" : resError || "No reservations today yet."}</div>}
                     </div>
                   </ClientCard>
                 </ClientReveal>
               ) : null}
 
-              {isRestaurantClient && allowed("reservations") ? (
-                <ClientReveal delay={0.18} className="flex">
-                  <ClientCard className="flex-1" title="Guests today" action="#reservations" actionLabel="New reservation">
-                    <div className="mt-auto"><span className="client-big">{guestsToday}</span><p className="client-faint mt-1 text-[12px]">{todaysReservations.length} confirmed booking{todaysReservations.length === 1 ? "" : "s"}</p></div>
-                  </ClientCard>
-                </ClientReveal>
-              ) : allowed("voice") && voiceAgent?.connected ? (
-                <ClientReveal delay={0.18} className="flex">
-                  <ClientCard className="flex-1" title="Talk time handled">
-                    <div className="mt-auto"><span className="client-big">{voiceAgent.totals?.totalMinutes ?? 0}<span className="ml-1.5 text-[18px] client-muted">min</span></span><p className="client-faint mt-1 text-[12px]">Answered by your AI · last 30 days</p></div>
-                  </ClientCard>
-                </ClientReveal>
-              ) : allowed("reports") ? (
-                <ClientReveal delay={0.18} className="flex">
-                  <ClientCard className="flex-1" title="Shared files" action="#reports" actionLabel="Reports & files">
-                    <div className="mt-auto"><span className="client-big">{clientReports.length}</span><p className="client-faint mt-1 truncate text-[12px]">{latestFile ? `Latest: ${latestFile.file_name}` : "Your team will share files here."}</p></div>
-                  </ClientCard>
-                </ClientReveal>
-              ) : null}
+              <ClientReveal delay={0.18} className="span-2 flex"><WebsitePanel className="flex-1" /></ClientReveal>
 
-              <ClientReveal delay={0.2} className="span-2 flex">
-                <ClientCard className="flex-1" title="Notification Center" action={allowed("support") ? "#support" : undefined} actionLabel="Team support">
+              <ClientReveal delay={0.2} className="flex">
+                <ClientCard className="flex-1" title="Updates & support" action={allowed("support") ? "#support" : undefined} actionLabel="Team support">
                   <div className="space-y-2">
                     {alerts.slice(0, 3).map(a => <a key={a.id} href={a.href} className="client-chip-row"><span className="client-chip-icon"><a.icon size={13} /></span><span>{a.text}</span></a>)}
                     {allowed("support") && feedbackHistory.slice(0, Math.max(0, 3 - alerts.length)).map(f => <a key={f.id} href="#support" className="client-chip-row"><span className="client-chip-icon"><MessageSquare size={13} /></span><span>{f.message}</span><small className="capitalize">{f.status}</small></a>)}
@@ -984,11 +945,11 @@ export default function ClientDashboardPage() {
 
                 <ClientCard title="Menu analytics" extra={<button onClick={refreshSiteStats} className="client-icon-button h-7 w-7" title="Refresh" aria-label="Refresh menu analytics"><RefreshCw className="h-3.5 w-3.5" /></button>}>
                   <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
-                    <div><span className="client-big">{siteStats?.total30d ?? 0}</span><p className="client-faint text-[12px]">website visits · 30 days</p></div>
-                    <div><span className="client-mid">{siteStats?.uniqueVisitors30d ?? 0}</span><p className="client-faint text-[12px]">unique visitors</p></div>
+                    <div><span className="client-big">{siteStats?.total30d ?? "—"}</span><p className="client-faint text-[12px]">website visits · 30 days</p></div>
+                    <div><span className="client-mid">{siteStats?.uniqueVisitors30d ?? "—"}</span><p className="client-faint text-[12px]">unique visitors</p></div>
                   </div>
                   {(siteStats?.total30d ?? 0) === 0 ? (
-                    <div className="client-empty mt-5">No visits tracked yet. Make sure the Smart Menu site has the tracking beacon installed (TechOps).</div>
+                    <div className="client-empty mt-5">{siteError || (siteStats ? "No visits recorded in the last 30 days." : "Loading menu analytics…")}</div>
                   ) : <>
                     <div className="mt-6"><Bars data={siteVisitsLast7} /></div>
                     <div className="mt-5 grid grid-cols-3 gap-2 text-center">
@@ -1034,9 +995,10 @@ export default function ClientDashboardPage() {
                   )}
 
                   <div className="mt-6">
+                    {resError && <div role="alert" className="client-notice warn mb-4">{resError}</div>}
                     {resLoading ? (
                       <div className="client-faint py-4 text-center text-sm">Loading reservations…</div>
-                    ) : filteredReservations.length === 0 ? (
+                    ) : filteredReservations.length === 0 && !resError ? (
                       <div className="client-empty-reservations">
                         <UtensilsCrossed className="mx-auto mb-3 h-8 w-8 opacity-40" />
                         <p className="text-sm">{resSearch ? "No matching reservations" : resFilterDate ? `No reservations on ${fmtDate(resFilterDate)}` : 'No reservations yet'}</p>
@@ -1119,7 +1081,7 @@ export default function ClientDashboardPage() {
               <ClientReveal className="space-y-4">
                 <ClientCard title={voiceAgent?.connected && voiceAgent.agent ? <><Mic className="h-4 w-4 text-[#f0c29c]" />{voiceAgent.agent.name}</> : <><Mic className="h-4 w-4 text-[#f0c29c]" />Your Voice AI Agent</>} extra={voiceAgent?.connected && voiceAgent.agent ? <span className="client-faint font-mono text-[11px]">ID: {voiceAgent.agent.id}</span> : null}>
                   {!voiceAgent || !voiceAgent.connected ? (
-                    <div className="client-empty">{voiceLoading ? "Loading your agent…" : <>Your AI voice agent isn&apos;t set up yet. Your MG&amp;CO team will connect it shortly.</>}</div>
+                    <div className="client-empty">{voiceLoading ? "Loading your agent…" : voiceAgent?.error || <>Your AI voice agent isn&apos;t set up yet. Your MG&amp;CO team will connect it shortly.</>}</div>
                   ) : <>
                     {voiceAgent.error ? <div className="client-notice warn mb-4">Live data temporarily unavailable.</div> : null}
                     {voiceAgent.totals ? <div className="client-kpis">

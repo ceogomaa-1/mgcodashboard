@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronRight, Globe, Monitor, PenLine, Smartphone } from 
 import { ClientCard } from "@/components/client/client-theme";
 import { safeWebsiteUrl } from "@/lib/website-url";
 import { cn } from "@/lib/utils";
+import { useClientAccess } from "./client-access";
 
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } } as const;
 
@@ -22,6 +23,7 @@ function useBox() {
 
 /** Live, non-interactive preview of the client's connected website. */
 export function WebsitePanel({ className, onConnection }: { className?: string; onConnection?: (connected: boolean) => void }) {
+  const { data: workspace } = useClientAccess();
   const [url, setUrl] = useState<string | null>(null);
   const [embeddable, setEmbeddable] = useState(true);
   const [status, setStatus] = useState("Loading your website…");
@@ -40,9 +42,9 @@ export function WebsitePanel({ className, onConnection }: { className?: string; 
       setStatus("Your team will connect your website here shortly.");
     }).catch(() => { if (!controller.signal.aborted) setStatus("Website link is temporarily unavailable. Please refresh to retry."); });
     return () => controller.abort();
-    // Reported once per mount; the parent only mirrors the connection state.
+    // Recheck the website when the workspace is refreshed, including after a failed request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [workspace]);
 
   const viewport = VIEWPORTS[device];
   const scale = device === "desktop" ? box.width / viewport.width : box.height / viewport.height;

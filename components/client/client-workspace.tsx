@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useClientAccess } from "./client-access";
 import { featureForPath, featureForView } from "@/lib/client-controls";
 import Link from "next/link";
+import { motion, useReducedMotion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, CalendarDays, AudioLines, ChartNoAxesCombined, MessageSquare, LogOut, CreditCard, Bell, RefreshCw,
-  CalendarCheck, UtensilsCrossed, Hammer, Wrench, Images, Building2, HeartPulse, Receipt, type LucideIcon,
+  CalendarCheck, UtensilsCrossed, Hammer, Wrench, Images, Building2, HeartPulse, Receipt, MoreHorizontal, X, ChevronRight, type LucideIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { clientHome, clientTools, clientViews, type ClientView } from "@/lib/client-workspace";
@@ -23,9 +24,10 @@ export function useClientView() {
       setView(clientViews.includes(value) ? value : "overview");
     };
     sync();
-    window.addEventListener("hashchange", sync);
-    window.addEventListener("popstate", sync);
-    return () => { window.removeEventListener("hashchange", sync); window.removeEventListener("popstate", sync); };
+    const navigate = () => { sync(); window.scrollTo({ top: 0, behavior: "instant" }); };
+    window.addEventListener("hashchange", navigate);
+    window.addEventListener("popstate", navigate);
+    return () => { window.removeEventListener("hashchange", navigate); window.removeEventListener("popstate", navigate); };
   }, []);
   return view;
 }
@@ -77,6 +79,8 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const accountRef = useRef<HTMLDetailsElement>(null);
+  const menuRef = useRef<HTMLDialogElement>(null);
+  const reduceMotion = useReducedMotion();
   const client = data?.client || account;
   const { greeting, date } = useGreeting();
 
@@ -91,6 +95,7 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
   }, []);
 
   function follow(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    menuRef.current?.close();
     if (accountRef.current) accountRef.current.open = false;
     if (pathname === "/client/dashboard" && (href === "/client/dashboard" || href.startsWith("/client/dashboard#")) && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
@@ -125,6 +130,10 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
   ].filter(item => item.label === "Overview" || permitted(item.href));
   const tools = clientTools(client?.industry).filter(tool => permitted(tool.href) && tool.href !== home)
     .map(tool => ({ ...tool, icon: toolIcons[tool.href] || Wrench, active: currentHref === tool.href || (tool.href !== "/client/contractor" && pathname.startsWith(tool.href + "/")) }));
+  const destinations = [...nav, ...tools];
+  const primary = destinations.slice(0, destinations.length > 5 ? 4 : 5);
+  const secondary = destinations.slice(primary.length);
+  const shortLabel = (label: string) => ({ "Voice AI Agent": "Voice", "Reports & files": "Reports", "Team support": "Support" }[label] || label);
   // Only the dashboard overview has no page heading of its own; elsewhere the greeting is decorative.
   const isOverview = pathname === "/client/dashboard" && view === "overview";
   const NameTag = isOverview ? "h1" : "p";
@@ -165,6 +174,19 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
       {tools.length ? <span className="client-rail-divider" aria-hidden="true" /> : null}
       {tools.map(({ href, icon: Icon, label, active }) => <Link key={href} href={href} onClick={e => follow(e, href)} className={active ? "active" : ""} aria-current={active ? "page" : undefined} aria-label={label} data-label={label}><Icon size={18} strokeWidth={1.8} /></Link>)}
     </nav>
+    <nav className="client-mobile-nav" aria-label="Client workspace mobile">
+      {primary.map(({ href, icon: Icon, label, active }) => <Link key={href} href={href} onClick={e => follow(e, href)} aria-label={label} aria-current={active ? "page" : undefined}>
+        {active && <motion.span className="client-nav-lens" layoutId="mobile-nav-lens" transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 390, damping: 34 }} />}
+        <Icon size={21} strokeWidth={1.8} /><span>{shortLabel(label)}</span>
+      </Link>)}
+      {secondary.length > 0 && <button type="button" aria-label="More workspace tools" aria-haspopup="dialog" className={secondary.some(item => item.active) ? "is-active" : ""} onClick={() => menuRef.current?.showModal()}><MoreHorizontal size={22} /><span>More</span></button>}
+    </nav>
+    <dialog ref={menuRef} className="client-nav-sheet" aria-labelledby="workspace-tools-title" onClick={event => { if (event.target === event.currentTarget) menuRef.current?.close(); }}>
+      <div className="client-nav-sheet-body">
+        <header><h2 id="workspace-tools-title">Your workspace</h2><button type="button" className="client-icon-button" aria-label="Close workspace menu" onClick={() => menuRef.current?.close()}><X size={20} /></button></header>
+        {secondary.map(({ href, icon: Icon, label, active }) => <Link key={href} href={href} onClick={e => follow(e, href)} aria-current={active ? "page" : undefined}><Icon size={21} /><span>{label}</span><ChevronRight size={17} /></Link>)}
+      </div>
+    </dialog>
     {client && allowed("rue") ? <RueClientPortal client={{ id: client.id, businessName: client.business_name, industry: client.industry, status: client.status }} integration={{ restaurantMenuUrl: data?.integration.restaurant_menu_url ?? menuUrl ?? null }} /> : null}
   </>;
 }

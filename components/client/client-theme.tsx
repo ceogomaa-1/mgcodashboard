@@ -1,12 +1,13 @@
 "use client";
 
 import { ClientAccessGate } from "./client-access";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { MoreHorizontal } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
-import { ClientWorkspaceChrome, type WorkspaceClient } from "./client-workspace";
+import { ClientWorkspaceChrome, useClientView, type WorkspaceClient } from "./client-workspace";
 
 const bodyFont = Inter({
   subsets: ["latin"],
@@ -45,12 +46,20 @@ export function ClientShell({
   account?: WorkspaceClient | null;
   menuUrl?: string | null;
 }) {
+  const view = useClientView();
+  const pathname = usePathname();
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = mainRef.current?.animate([{ opacity: 0.3, transform: "translateY(8px)" }, { opacity: 1, transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(.22,1,.36,1)" });
+    return () => animation?.cancel();
+  }, [pathname, view]);
   return (
     <div className={cn("client-shell", bodyFont.variable)}>
       <div className="client-backdrop" aria-hidden="true" />
       <div className={cn("client-workspace-content", contentClassName)}>
         <ClientWorkspaceChrome account={account} menuUrl={menuUrl} />
-        <main id="client-main"><ClientAccessGate>{children}</ClientAccessGate></main>
+        <main id="client-main" ref={mainRef}><ClientAccessGate>{children}</ClientAccessGate></main>
         <footer className="client-footer"><span>MG&CO TECHNOLOGIES INC.</span><span>Client dashboard</span></footer>
       </div>
     </div>
@@ -106,8 +115,8 @@ export function ClientCard({
           {extra}
           {action ? action.startsWith("#")
             // Dashboard views switch on hashchange, which client-side Link navigation does not fire.
-            ? <a href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><MoreHorizontal size={14} /></a>
-            : <Link href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><MoreHorizontal size={14} /></Link> : null}
+            ? <a href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><ArrowUpRight size={17} /></a>
+            : <Link href={action} className="client-more" aria-label={actionLabel || "Open"} title={actionLabel}><ArrowUpRight size={17} /></Link> : null}
         </div>
       </header>
       {children}
