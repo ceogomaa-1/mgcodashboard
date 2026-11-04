@@ -16,6 +16,9 @@ type RueRequest = {
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
+  phase?:string;
+  verified?:boolean;
+  pipeline_version?:number;
 };
 
 const POLL_MS = 6000;
@@ -23,9 +26,9 @@ const POLL_MS = 6000;
 const STATUS_META: Record<RueRequest["status"], { label: string; className: string; icon: typeof Clock }> = {
   queued: { label: "Queued", className: "border-amber-300/30 bg-amber-400/10 text-amber-200", icon: Clock },
   working: { label: "Working", className: "border-amber-300/30 bg-amber-400/10 text-amber-200", icon: Loader2 },
-  committed: { label: "Committed", className: "border-sky-300/30 bg-sky-400/10 text-sky-200", icon: GitCommit },
+  committed: { label: "Awaiting checks", className: "border-sky-300/30 bg-sky-400/10 text-sky-200", icon: GitCommit },
   deployed: { label: "Live", className: "border-emerald-300/30 bg-emerald-400/10 text-emerald-200", icon: CheckCircle2 },
-  failed: { label: "Failed", className: "border-red-300/30 bg-red-400/10 text-red-200", icon: XCircle },
+  failed: { label: "Needs attention", className: "border-red-300/30 bg-red-400/10 text-red-200", icon: XCircle },
 };
 
 function isNonTerminal(request: RueRequest) {
@@ -55,7 +58,7 @@ export function RueActivityFeed() {
       const res = await fetch("/api/client/jarvis/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
       const data = await res.json(); if (!res.ok) throw new Error(data.error);
       setRequests(rows => rows.map(r => r.id === id ? { ...r, status: "queued", error_message: null } : r));
-    } catch (e) { setRetryError(e instanceof Error ? e.message : "Could not retry this update."); }
+    } catch { setRetryError("Could not retry this update just yet. Please try again shortly."); }
     finally { setRetrying(null); }
   }
 
@@ -114,7 +117,9 @@ export function RueActivityFeed() {
     <div className="max-h-[54vh] space-y-3 overflow-y-auto px-4 py-4">
       {retryError && <p role="alert" className="text-xs text-red-300">{retryError}</p>}
       {requests.map((request) => {
-        const meta = STATUS_META[request.status] || STATUS_META.queued;
+        const base = STATUS_META[request.status] || STATUS_META.queued;
+        const phases:Record<string,string>={editing:"Preparing preview",preview_build:"Building preview",preview_check:"Checking preview",preview_assess:"Reviewing preview",publish:"Publishing",live_build:"Publishing",live_check:"Checking live site",live_assess:"Reviewing live site",rollback_build:"Restoring previous site"};
+        const meta={...base,label:request.status==="deployed"?(request.verified?"Verified live":"Previously published"):request.status==="working"?(phases[request.phase||""]||"Working"):base.label};
         const Icon = meta.icon;
         return (
           <div key={request.id} className="rounded-[1.1rem] border border-white/10 bg-white/[0.05] p-3.5 text-sm">
@@ -139,9 +144,9 @@ export function RueActivityFeed() {
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-400/70">
               <span>{relativeTime(request.created_at)}</span>
               {request.status === "failed" && !request.commit_sha && <button disabled={!!retrying} onClick={() => retry(request.id)} className="rounded-md border border-white/15 px-2 py-1 text-sky-200 disabled:opacity-40">{retrying === request.id ? "Resuming…" : "Retry update"}</button>}
-              {request.commit_url ? (
+              {false && request.commit_url ? (
                 <a
-                  href={request.commit_url}
+                  href={request.commit_url || undefined}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-cyan-200/80 hover:text-cyan-100"
@@ -150,7 +155,7 @@ export function RueActivityFeed() {
                   Commit
                 </a>
               ) : null}
-              {request.deployment_url ? (
+              {request.status==="deployed" && request.deployment_url ? (
                 <a
                   href={request.deployment_url}
                   target="_blank"

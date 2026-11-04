@@ -5,7 +5,11 @@ const nextConfig: NextConfig = {
   // node-ical (and its rrule/luxon deps) is a CJS package that breaks when
   // bundled by Turbopack ("s.BigInt is not a function"). Keep it external so
   // it's required from node_modules at runtime instead of being bundled.
-  serverExternalPackages: ["node-ical"],
+  serverExternalPackages: ["node-ical", "@sparticuz/chromium", "playwright-core"],
+  outputFileTracingIncludes: {
+    "/api/internal/jarvis/process": ["./node_modules/@sparticuz/chromium/bin/**/*"],
+    "/api/internal/jarvis/health": ["./node_modules/@sparticuz/chromium/bin/**/*"],
+  },
 
   // Keep Turbopack scoped to this project so it doesn't crawl parent dirs.
   turbopack: {

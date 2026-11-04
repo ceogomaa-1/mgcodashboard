@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import NextImage from "next/image";
 import {
   CheckCircle2,
@@ -64,6 +64,25 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"chat" | "activity">("chat");
+  const pending=useRef<{id:string;message:string;uploads:{name:string;path:string}[]}|null>(null);
+  const [historyBefore,setHistoryBefore]=useState<string|null>(null);
+  const [historyLoading,setHistoryLoading]=useState(false);
+  const historyLoaded=useRef(false);
+  const loadHistory=useCallback(async(older=false)=> {
+    setHistoryLoading(true);
+    try {
+      const res=await fetch(`/api/client/jarvis${older&&historyBefore?`?before=${encodeURIComponent(historyBefore)}`:""}`,{cache:"no-store"});
+      if(!res.ok)throw new Error("History unavailable");
+      const data=await res.json();
+      setMessages(prev=>{const rows:RueMessage[]=data.messages||[];const ids=new Set(rows.map(m=>m.id));return older?[...rows,...prev.filter(m=>!ids.has(m.id))]:[...prev.filter(m=>m.id==="welcome"),...rows];});
+      setHistoryBefore(data.before); historyLoaded.current=true;
+    }catch{setError("Your saved conversation couldn't load yet. You can retry by reopening Rue.");}
+    finally{setHistoryLoading(false);}
+  },[historyBefore]);
+  useEffect(()=>{
+    try { const saved=sessionStorage.getItem(`rue-pending-${client.id}`); if(saved){pending.current=JSON.parse(saved);setInput(pending.current?.message||"");} }catch{}
+  },[client.id]);
+  useEffect(()=>{if(open&&!historyLoaded.current)void loadHistory();},[open,loadHistory]);
 
   useEffect(() => {
     if (!open) return;
@@ -89,9 +108,10 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
 
   function addFiles(nextFiles: FileList | null) {
     if (!nextFiles?.length) return;
+    pending.current=null;
     setFiles((prev) => {
       const merged = [...prev, ...Array.from(nextFiles)];
-      return merged.slice(0, 8);
+      return merged.slice(0, 16);
     });
   }
 
@@ -102,13 +122,14 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
 
     const localFiles = files;
     const userMessage: RueMessage = {
-      id: crypto.randomUUID(),
+      id: pending.current?.message===message?pending.current.id:crypto.randomUUID(),
       role: "user",
       content: message,
       files: localFiles.map((file) => file.name),
     };
 
-    setMessages((prev) => [...prev, userMessage]);
+    if(pending.current?.id!==userMessage.id)pending.current={id:userMessage.id,message,uploads:[]};
+    setMessages((prev) => [...prev.filter(m=>m.id!==userMessage.id), userMessage]);
     setInput("");
     setFiles([]);
     setError(null);
@@ -117,6 +138,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
     try {
       const body = new FormData();
       body.append("message", message);
+      body.append("requestId",userMessage.id);
       body.append(
         "history",
         JSON.stringify(
@@ -126,9 +148,10 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
             .map((item) => ({ role: item.role, content: item.content }))
         )
       );
-      const uploads = [];
+      const uploads = pending.current!.uploads;
       const supabase = createClient();
       for (const file of localFiles) {
+        if(uploads.some(u=>u.name===file.name))continue;
         if (file.size > 25 * 1024 * 1024) throw new Error(`${file.name} exceeds 25 MB. Use a hosted video link for larger videos.`);
         const prepared = await fetch("/api/client/jarvis/uploads", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
         const upload = await prepared.json();
@@ -137,6 +160,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
         if (error) throw new Error(error.message);
         uploads.push({ name: file.name, path: upload.path });
       }
+      try{sessionStorage.setItem(`rue-pending-${client.id}`,JSON.stringify(pending.current));}catch{}
       body.append("uploads", JSON.stringify(uploads));
 
       const res = await fetch("/api/client/jarvis", {
@@ -147,27 +171,20 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
       if (!res.ok) throw new Error(json?.error || "Rue could not process that request.");
 
       setMessages((prev) => [
-        ...prev,
+        ...prev.filter(m=>m.id!==userMessage.id+"-reply"),
         {
-          id: crypto.randomUUID(),
+          id: userMessage.id+"-reply",
           role: "assistant",
-          content: String(json?.reply || "Done."),
+          content: String(json?.reply || "Your message is saved. Check Activity for the update's progress."),
           automationStatus: json?.automation?.status,
         },
       ]);
-    } catch (err) {
-      const messageText = err instanceof Error ? err.message : "Rue is temporarily unavailable.";
+      pending.current=null;try{sessionStorage.removeItem(`rue-pending-${client.id}`);}catch{}
+    } catch {
+      const messageText = "I couldn't finish responding just yet. Your message is ready to retry. Check that attachments are under 25 MB each.";
       setError(messageText);
       setInput(message);
       setFiles(localFiles);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: `I could not finish that one yet: ${messageText}`,
-        },
-      ]);
     } finally {
       setSending(false);
     }
@@ -241,6 +258,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
             ) : (
               <>
                 <div className="max-h-[54vh] space-y-3 overflow-y-auto px-4 py-4">
+                  {historyBefore && <button type="button" disabled={historyLoading} onClick={()=>loadHistory(true)} className="text-xs text-cyan-200">{historyLoading?"Loading…":"Load earlier messages"}</button>}
                   {messages.map((message) => (
                     <div
                       key={message.id}
@@ -301,7 +319,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
                         <span className="text-slate-400/70">{prettySize(file.size)}</span>
                         <button
                           type="button"
-                          onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+                          onClick={() => {pending.current=null;setFiles((prev) => prev.filter((_, i) => i !== index));}}
                           className="text-slate-400 transition hover:text-white"
                           aria-label={`Remove ${file.name}`}
                         >
@@ -343,7 +361,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
                 />
                 <button
                   type="submit"
-                  disabled={sending || !input.trim()}
+                  disabled={sending || historyLoading || !input.trim()}
                   className="rounded-xl bg-cyan-400 px-3 py-2 text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-45"
                   aria-label="Send message"
                 >

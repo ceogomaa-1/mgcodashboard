@@ -5,8 +5,8 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 const WINDOW_MS = 60_000;
-const LIMIT_PER_WINDOW = Number(process.env.JARVIS_AUTOMATION_RATE_LIMIT_PER_MINUTE || 5);
-const DAILY_LIMIT_PER_CLIENT = Number(process.env.JARVIS_AUTOMATION_DAILY_LIMIT_PER_CLIENT || 20);
+const LIMIT_PER_WINDOW = 20;
+const DAILY_LIMIT_PER_CLIENT = Math.min(500, Math.max(100, Number(process.env.JARVIS_AUTOMATION_DAILY_LIMIT_PER_CLIENT) || 100));
 
 const callsByClient = new Map<string, number[]>();
 

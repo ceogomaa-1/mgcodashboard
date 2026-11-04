@@ -2,6 +2,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loader = require('./load-ts.cjs');
 
+test('large media checkpoints round-trip without embedding all media in the state object',async()=>{
+ const objects=new Map();let uploads=0;
+ const db={storage:{from:()=>({upload:async(key,value)=>{objects.set(key,value);uploads++;return {error:null}},download:async key=>({data:{text:async()=>objects.get(key)},error:null})})}};
+ const overrides={'@/lib/supabase/admin':{supabaseAdmin:db}};
+ const api=loader(overrides)('lib/jarvis/checkpoint.ts');
+ const state={retries:1,agent:{baseSha:'base',staged:[['public/a.mp4','a'.repeat(700000)],['public/b.png','b'.repeat(700000)]],messages:[],step:2}};
+ await api.saveWorkerState('job',state);assert(objects.get('job.json').length<1000);assert.equal(uploads,3);
+ await api.saveWorkerState('job',state);assert.equal(uploads,4);
+ const restored=await loader(overrides)('lib/jarvis/checkpoint.ts').loadWorkerState('job');assert.deepEqual(restored,state);
+ objects.set('job.json',JSON.stringify({...state,agent:{...state.agent,staged:[['photo','@blob:other-job/blobs/file']]}}));
+ await assert.rejects(api.loadWorkerState('job'),/Invalid saved media/);
+});
+
 test('wrapped Supabase missing-object responses are distinguished from permission failures',async()=>{
   const {isMissingStorageObject}=loader()('lib/storage-errors.ts');
   assert.equal(await isMissingStorageObject({message:'{}',originalError:new Response(JSON.stringify({statusCode:'404',message:'Object not found',code:'NoSuchKey'}),{status:400})}),true);

@@ -3,6 +3,10 @@
 // a commit deploys to production, so these carry the safety weight for that decision.
 
 const PATH_DENYLIST_PATTERNS = [
+  /(^|\/)(api|auth|supabase|migrations|node_modules)\//i,
+  /(^|\/)(proxy|instrumentation)\.(js|ts)$/i,
+  /(^|\/)(server|secrets|credentials)(\.|\/)/i,
+  /(^|\/)route\.[jt]s$/i,
   /(^|\/)mgco-editor\.js$/i,
   /(^|\/)package(-lock)?\.json$/i,
   /(^|\/)pnpm-lock\.ya?ml$/i,
@@ -71,8 +75,8 @@ export function isWritableFileType(path: string): boolean {
   return isWritableTextFile(path) || isWritableMediaFile(path);
 }
 
-export const MAX_FILES_PER_REQUEST = Number(process.env.JARVIS_MAX_FILES_PER_REQUEST || 20);
+export const MAX_FILES_PER_REQUEST = Math.min(120, Math.max(60, Number(process.env.JARVIS_MAX_FILES_PER_REQUEST) || 60));
 export const MAX_FILE_BYTES = Number(process.env.JARVIS_MAX_FILE_BYTES || 8 * 1024 * 1024);
 export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
-export const MAX_AGENT_STEPS = Number(process.env.JARVIS_MAX_AGENT_STEPS || 30);
+export const MAX_AGENT_STEPS = Math.min(240, Math.max(120, Number(process.env.JARVIS_MAX_AGENT_STEPS) || 120));
 export const MAX_SEARCH_FILES_SCANNED = Number(process.env.JARVIS_MAX_SEARCH_FILES_SCANNED || 40);

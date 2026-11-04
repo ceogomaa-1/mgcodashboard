@@ -120,6 +120,38 @@ export async function getBranchHeadSha(repo: string, branch: string): Promise<st
   return json.object?.sha || "";
 }
 
+/** Idempotent isolated branch creation; never changes the production ref. */
+export async function createPreviewBranch(repo: string, branch: string, baseSha: string) {
+  const res = await githubFetch(`/repos/${repo}/git/refs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseSha }) });
+  if (res.ok) return;
+  if (res.status === 422 && await getBranchHeadSha(repo, branch)) return;
+  throw new Error("Could not create the website preview branch.");
+}
+
+export async function publishVerifiedCommit(repo: string, branch: string, baseSha: string, sha: string) {
+  const head = await getBranchHeadSha(repo, branch);
+  if (head === sha) return;
+  if (head !== baseSha) throw new Error("The website changed during verification. A fresh preview is needed.");
+  const res = await githubFetch(`/repos/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sha, force: false }) });
+  if (!res.ok) throw new Error("The verified website could not be published.");
+}
+
+/** Restore the previous tree with a new commit; never force-push or erase concurrent work. */
+export async function restoreWebsiteTree(repo: string, branch: string, expectedHead: string, previousSha: string, requestId: string) {
+  const head = await getBranchHeadSha(repo, branch);
+  const headCommit = await getCommit(repo, head);
+  if (headCommit.message === `Rue restore [${requestId}]`) return head;
+  if (head !== expectedHead) throw new Error("Website changed after publication; automatic restoration requires team review.");
+  const base = await githubFetch(`/repos/${repo}/git/commits/${previousSha}`);
+  if (!base.ok) throw new Error("Previous website version is unavailable.");
+  const tree = (await base.json()).tree.sha;
+  const response = await githubFetch(`/repos/${repo}/git/commits`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:`Rue restore [${requestId}]`,tree,parents:[head]})});
+  if (!response.ok) throw new Error("Could not prepare the previous website version.");
+  const commit = await response.json();
+  await publishVerifiedCommit(repo,branch,head,commit.sha);
+  return commit.sha as string;
+}
+
 /** Publish an entire request atomically. A concurrent branch update aborts instead of overwriting it. */
 export async function commitFiles(repo: string, branch: string, baseSha: string, files: Array<{ path: string; contentBase64: string | null }>, message: string) {
   async function request(path: string, method = "GET", body?: unknown) {

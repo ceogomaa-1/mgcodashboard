@@ -1,69 +1,31 @@
-// app/api/client/jarvis/requests/route.ts
-import { after } from "next/server";
-import { dispatchJarvisJob, loadWorkerState, saveWorkerState } from "@/lib/jarvis/checkpoint";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { getDeploymentByCommitSha } from "@/lib/vercel/api";
-
-export const dynamic = "force-dynamic";
-export const runtime = "nodejs";
-export const maxDuration = 30;
-
-export async function POST(req: Request) {
-  const auth = await requireClientFeature("rue");
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  try {
-    const { id } = await req.json();
-    const { data: job } = await supabaseAdmin.from("jarvis_change_requests").select("id,status,commit_sha")
-      .eq("id", id).eq("client_id", auth.client.id).maybeSingle();
-    if (!job || job.status !== "failed" || job.commit_sha) return NextResponse.json({ error: "This request cannot be retried." }, { status: 409 });
-    const state = await loadWorkerState(job.id);
-    await saveWorkerState(job.id, { ...state, retries: 0, nextAttemptAt: 0 });
-    const { data: updated, error } = await supabaseAdmin.from("jarvis_change_requests")
-      .update({ status: "queued", error_message: null, completed_at: null })
-      .eq("id", id).eq("client_id", auth.client.id).eq("status", "failed").select("id").maybeSingle();
-    if (error || !updated) return NextResponse.json({ error: "Another update is already running. Please wait for it to finish." }, { status: 409 });
-    after(() => dispatchJarvisJob(id).catch(() => undefined));
-    return NextResponse.json({ queued: true });
-  } catch { return NextResponse.json({ error: "Could not retry this update. Please try again." }, { status: 503 }); }
-}
-
+import { dispatchJarvisJob } from "@/lib/jarvis/checkpoint";
+import { allowJarvisAutomationCall,underDailyJarvisLimit } from "@/lib/jarvis/rate-limit";
+export const dynamic="force-dynamic";
+export const runtime="nodejs";
 export async function GET() {
-  const auth = await requireClientFeature("rue");
-  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-
-  const { data, error } = await supabaseAdmin
-    .from("jarvis_change_requests")
-    .select(
-      "id,user_message,status,commit_sha,commit_url,files_changed,deployment_url,summary,error_message,created_at,completed_at,started_at,website_connection"
-    )
-    .eq("client_id", auth.client.id)
-    .order("created_at", { ascending: false })
-    .limit(20);
-
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  for (const row of data || []) {
-    if (row.status === "working" && row.started_at && Date.now() - Date.parse(row.started_at) > 360_000) {
-      const { data: reset } = await supabaseAdmin.from("jarvis_change_requests").update({ status: "queued" })
-        .eq("id", row.id).eq("status", "working").eq("started_at", row.started_at).is("commit_sha", null).select("id").maybeSingle();
-      if (reset) row.status = "queued";
-    }
-    if (row.status === "queued") after(() => dispatchJarvisJob(row.id).catch(() => undefined));
-  }
-  // Builds may outlast the worker's polling budget. Activity keeps confirming the exact commit.
-  const requests = await Promise.all((data || []).map(async ({ website_connection: connection, ...row }, index) => {
-    if (index < 5 && row.status === "committed" && row.commit_sha && connection?.vercel_project_id) {
-      try {
-        const deployment = await getDeploymentByCommitSha(connection.vercel_project_id, row.commit_sha, connection.vercel_team_id || undefined);
-        if (deployment?.state === "READY") {
-          const patch = { status: "deployed", deployment_url: deployment.url, deployment_id: deployment.id, error_message: null, completed_at: new Date().toISOString() };
-          const { error: updateError } = await supabaseAdmin.from("jarvis_change_requests").update(patch).eq("id", row.id).eq("client_id", auth.client.id);
-          if (!updateError) return { ...row, ...patch };
-        }
-      } catch { /* Keep the honest committed status while the provider is unavailable. */ }
-    }
-    return row;
-  }));
-  return NextResponse.json({ requests }, { status: 200 });
+  const auth=await requireClientFeature("rue");
+  if(!auth.ok)return NextResponse.json({error:"Please sign in to view your updates."},{status:auth.status});
+  const {data,error}=await supabaseAdmin.from("jarvis_change_requests").select("id,user_message,status,phase,pipeline_version,verification,deployment_url,created_at,completed_at").eq("client_id",auth.client.id).order("created_at",{ascending:false}).limit(50);
+  if(error)return NextResponse.json({error:"Your updates are temporarily unavailable. Please try again."},{status:503});
+  const requests=(data||[]).map(({verification,...row})=>({...row,verified:row.status==="deployed" && row.pipeline_version===2 && Boolean(verification?.checkedAt),deployment_url:row.status==="deployed"?row.deployment_url:null,summary:row.status==="failed"?(row.phase==="restored"?"The update did not pass live checks. Your previous website version was restored.":"Your update needs our team's attention. Your request and progress are saved."):null}));
+  return NextResponse.json({requests});
+}
+export async function POST(req:Request) {
+  const auth=await requireClientFeature("rue");
+  if(!auth.ok)return NextResponse.json({error:"Please sign in to continue."},{status:auth.status});
+  const {id}=await req.json().catch(()=>({}));
+  if(typeof id!=="string" || !/^[a-f0-9-]{36}$/i.test(id))return NextResponse.json({error:"Please select an update to retry."},{status:400});
+  const {data:existing}=await supabaseAdmin.from("jarvis_change_requests").select("id").eq("retry_of",id).eq("client_id",auth.client.id).maybeSingle();
+  if(existing)return NextResponse.json({queued:true,id:existing.id});
+  if(!allowJarvisAutomationCall(auth.client.id)||!await underDailyJarvisLimit(auth.client.id))return NextResponse.json({error:"Please wait a little before retrying another update."},{status:429});
+  // A retry is a new, linked attempt based on the latest website. It cannot replay an old publish.
+  const {data:old}=await supabaseAdmin.from("jarvis_change_requests").select("client_id,user_message,attachments,website_connection").eq("id",id).eq("client_id",auth.client.id).eq("status","failed").maybeSingle();
+  if(!old)return NextResponse.json({error:"This update cannot be retried."},{status:409});
+  const {data,error}=await supabaseAdmin.from("jarvis_change_requests").insert({...old,retry_of:id,pipeline_version:2,status:"queued"}).select("id").single();
+  if(error)return NextResponse.json({error:"Could not save your retry. Please try again."},{status:503});
+  after(()=>dispatchJarvisJob(data.id).catch(()=>undefined));
+  return NextResponse.json({queued:true,id:data.id});
 }

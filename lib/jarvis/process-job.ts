@@ -1,173 +1,159 @@
-// lib/jarvis/process-job.ts
-// Single orchestrator for a Rue change request: runs the coding agent,
-// then confirms the resulting Vercel deployment. Called both from the
-// fire-and-forget trigger in the chat route and from the manual retry route.
-
-import { AgentRetryableError } from "@/lib/jarvis/retry";
-import { loadWorkerState, saveWorkerState, dispatchJarvisJob } from "@/lib/jarvis/checkpoint";
+import { randomUUID } from "node:crypto";
+import { AgentRetryableError } from "./retry";
+import { loadWorkerState, saveWorkerState, type WorkerState } from "./checkpoint";
 import { readDashboardSettings } from "@/lib/client-controls-server";
 import { featureAllowed } from "@/lib/client-controls";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { runCodingAgent, AgentCannotCompleteError, AgentGuardrailError, type AgentAttachment } from "@/lib/jarvis/agent";
-import { pollDeploymentUntilReady } from "@/lib/vercel/api";
-import { downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
+import { runCodingAgent, AgentCannotCompleteError, AgentGuardrailError, type AgentAttachment } from "./agent";
+import { websiteDeployment, websiteProject, ensureWebsiteDeployment, ensurePreviewAccess, VercelAccessError } from "@/lib/vercel/api";
+import { createPreviewBranch, getBranchHeadSha, publishVerifiedCommit, restoreWebsiteTree } from "@/lib/github/api";
+import { downloadJarvisAttachmentBase64 } from "./storage";
+import { capturePage, assessEvidence, verifiedPaths } from "./verification";
 
-const DEPLOY_POLL_TIMEOUT_MS = Number(process.env.JARVIS_DEPLOY_POLL_TIMEOUT_MS || 45_000);
-const DEPLOY_POLL_INTERVAL_MS = Number(process.env.JARVIS_DEPLOY_POLL_INTERVAL_MS || 5_000);
+type Connection = { github_repo: string; github_branch: string; vercel_project_id: string; vercel_team_id: string|null; is_enabled: boolean; notes?: string|null; website_url?:string|null };
+const HELP = "Your update needs our team's attention. Your request and progress are saved.";
 
-type AttachmentManifestEntry = AgentAttachment & { storagePath?: string };
-
-type JarvisChangeRequestRow = {
-  id: string;
-  client_id: string;
-  user_message: string;
-  attachments: AttachmentManifestEntry[];
-  status: string;
-  website_connection: WebsiteConnectionRow | null;
-};
-
-type WebsiteConnectionRow = {
-  client_id: string;
-  github_repo: string;
-  github_branch: string;
-  vercel_project_id: string;
-  vercel_team_id: string | null;
-  is_enabled: boolean;
-  notes: string | null;
-};
-
-async function markJob(id: string, patch: Record<string, unknown>) {
-  const { error } = await supabaseAdmin.from("jarvis_change_requests").update(patch).eq("id", id);
-  if (error) throw new Error("Could not save the website update status.");
-}
-
+/** One leased, checkpointed phase per invocation. The scheduler also recovers dead workers. */
 export async function processJarvisJob(jobId: string): Promise<void> {
-  const { data: job } = await supabaseAdmin
-    .from("jarvis_change_requests")
-    .select("id,client_id,user_message,attachments,status,website_connection")
-    .eq("id", jobId)
-    .maybeSingle<JarvisChangeRequestRow>();
-
-  if (!job) return;
-  if (job.status !== "queued") return; // already picked up or terminal — idempotent no-op
-
-  const { data: connection } = await supabaseAdmin
-    .from("client_website_connections")
-    .select("client_id,github_repo,github_branch,vercel_project_id,vercel_team_id,is_enabled,notes")
-    .eq("client_id", job.client_id)
-    .maybeSingle<WebsiteConnectionRow>();
-
-  if (!connection || !connection.is_enabled || (job.website_connection && (job.website_connection.github_repo !== connection.github_repo || job.website_connection.github_branch !== connection.github_branch || job.website_connection.vercel_project_id !== connection.vercel_project_id || job.website_connection.vercel_team_id !== connection.vercel_team_id))) {
-    await markJob(jobId, {
-      status: "failed",
-      error_message: "The website connection is inactive or has changed. Please submit a new request.",
-      completed_at: new Date().toISOString(),
-    });
-    return;
-  }
-
-  const { data: client } = await supabaseAdmin
-    .from("clients")
-    .select("industry")
-    .eq("id", job.client_id)
-    .maybeSingle<{ industry: string | null }>();
-  const isRestaurant = (client?.industry || "").trim().toLowerCase() === "restaurant";
-
+  const token = randomUUID();
+  const { data: claimed, error: claimError } = await supabaseAdmin.rpc("rue_claim_job", { job_id: jobId, token });
+  if (claimError) throw new Error("Could not claim website job.");
+  if (!claimed) return;
+  const mark = async (patch: Record<string, unknown>) => {
+    const { data, error } = await supabaseAdmin.from("jarvis_change_requests").update(patch).eq("id",jobId).eq("lease_token",token).select("id").maybeSingle();
+    if (error || !data) throw new Error("Website job lease was lost.");
+  };
+  let state: WorkerState = { retries: 0 };
+  let connection: Connection | null = null;
+  const persist = async (delay = 0) => {
+    await saveWorkerState(jobId, state);
+    await mark({ phase: state.pipeline?.phase || "editing", next_attempt_at: new Date(Date.now()+delay).toISOString(), lease_until: null, lease_token: null });
+  };
+  const finish = async (patch: Record<string, unknown>) => {
+    await saveWorkerState(jobId,state);
+    await mark({ ...patch, lease_until:null, lease_token:null, completed_at:new Date().toISOString() });
+  };
   try {
+    state = await loadWorkerState(jobId);
+    const { data: job, error } = await supabaseAdmin.from("jarvis_change_requests").select("client_id,user_message,attachments,website_connection").eq("id",jobId).single();
+    if (error || !job) throw new Error("Could not load website request.");
+    connection = job.website_connection as Connection;
+    if (!connection) throw new AgentGuardrailError("Missing assigned website.");
+    const { data: current } = await supabaseAdmin.from("client_website_connections").select("github_repo,github_branch,vercel_project_id,vercel_team_id,is_enabled").eq("client_id",job.client_id).maybeSingle();
+    const { data: client } = await supabaseAdmin.from("clients").select("industry").eq("id",job.client_id).single();
     const settings = await readDashboardSettings(job.client_id);
-    if (!featureAllowed(settings, "rue", client?.industry)) {
-      await markJob(jobId, { status: "failed", error_message: "Rue access is disabled or the client profile is frozen.", completed_at: new Date().toISOString() });
-      return;
+    if (state.pipeline?.phase !== "rollback_build" && (!current?.is_enabled || !featureAllowed(settings,"rue",client?.industry) || (["github_repo","github_branch","vercel_project_id","vercel_team_id"] as const).some(key => current[key] !== connection![key]))) throw new AgentGuardrailError("Website access changed.");
+    const team = connection.vercel_team_id || undefined;
+    const project = await websiteProject(connection.vercel_project_id, team);
+    if (project.repo !== connection.github_repo || project.productionBranch !== connection.github_branch) throw new AgentGuardrailError("Assigned repository and production branch do not match the hosting project.");
+    if (!state.pipeline) {
+      await ensurePreviewAccess(connection.vercel_project_id,team);
+      state.pipeline = { branch:`rue/${jobId}`,baseSha:await getBranchHeadSha(connection.github_repo,connection.github_branch),phase:"editing",attempts:0,started:Date.now() };
+      await saveWorkerState(jobId,state);
     }
-  } catch {
-    await markJob(jobId, { status: "failed", error_message: "Client access could not be verified. Please retry later.", completed_at: new Date().toISOString() });
-    return;
-  }
-
-  const state = await loadWorkerState(jobId);
-  if ((state.nextAttemptAt || 0) > Date.now()) return;
-
-  const { data: claimed, error: claimError } = await supabaseAdmin.from("jarvis_change_requests")
-    .update({ status: "working", started_at: new Date().toISOString() }).eq("id", jobId).eq("status", "queued").select("id").maybeSingle();
-  if (claimError || !claimed) return;
-
-  const attachments = job.attachments || [];
-
-  let committed = false;
-  try {
-    const result = await runCodingAgent({
-      requestId: jobId,
-      checkpoint: state.agent,
-      saveCheckpoint: async (agent) => {
-        state.agent = agent;
-        await saveWorkerState(jobId, state);
-        await markJob(jobId, { agent_steps: agent.step });
-      },
-      repo: connection.github_repo,
-      branch: connection.github_branch,
-      clientMessage: job.user_message,
-      isRestaurant,
-      notes: connection.notes,
-      attachments: attachments.map((a) => ({ name: a.name, mimeType: a.mimeType, size: a.size })),
-      resolveAttachment: async (name) => {
-        const entry = attachments.find((a) => a.name === name);
-        if (!entry?.storagePath) return null;
-        return downloadJarvisAttachmentBase64(entry.storagePath);
-      },
-    });
-
-    committed = true;
-    await markJob(jobId, {
-      status: "committed",
-      commit_sha: result.lastCommitSha,
-      commit_url: result.lastCommitUrl,
-      files_changed: result.filesChanged,
-      summary: result.summary,
-      agent_steps: result.steps,
-    });
-
-    if (!result.lastCommitSha) {
-      await markJob(jobId, { completed_at: new Date().toISOString() });
-      return;
-    }
-
-    const deployResult = await pollDeploymentUntilReady(connection.vercel_project_id, result.lastCommitSha, {
-      timeoutMs: DEPLOY_POLL_TIMEOUT_MS,
-      intervalMs: DEPLOY_POLL_INTERVAL_MS,
-      teamId: connection.vercel_team_id || undefined,
-    });
-
-    if (deployResult.status === "READY") {
-      await markJob(jobId, {
-        status: "deployed",
-        deployment_id: deployResult.deploymentId,
-        deployment_url: deployResult.url,
-        completed_at: new Date().toISOString(),
+    const p = state.pipeline;
+    if (p.phase !== "rollback_build" && Date.now()-p.started > 90*60_000) throw new AgentCannotCompleteError("Verification exceeded its recovery window.");
+    const repair = async (findings: string) => {
+      if (p.attempts >= 3) throw new AgentCannotCompleteError(findings);
+      p.attempts++; p.findings = findings.slice(0,20000);
+      p.phase = "editing"; p.evidence = []; p.deployment = undefined; state.agent = undefined;
+      await persist();
+    };
+    const attachments = (job.attachments || []) as (AgentAttachment & {storagePath?:string})[];
+    if (p.phase === "editing") {
+      await createPreviewBranch(connection.github_repo,p.branch,p.baseSha);
+      const result = await runCodingAgent({
+        requestId:`${jobId}-${p.attempts}`, checkpoint:state.agent,
+        saveCheckpoint:async agent => { state.agent=agent; await saveWorkerState(jobId,state); await mark({agent_steps:agent.step}); },
+        repo:connection.github_repo,branch:p.branch,clientMessage:job.user_message+(p.findings?`\nIndependent verification found the following issues. Correct them in the preview while preserving the original request:\n${p.findings}`:""),
+        isRestaurant:(client?.industry||"").toLowerCase()==="restaurant",notes:connection.notes,attachments,
+        resolveAttachment:async name => { const entry=attachments.find(a=>a.name===name); return entry?.storagePath ? downloadJarvisAttachmentBase64(entry.storagePath) : null; },
       });
-    } else {
-      const note =
-        deployResult.status === "TIMEOUT"
-          ? "Code committed, but the deployment did not finish confirming in time. Check Vercel for status."
-          : `Code committed, but the deployment ${deployResult.status.toLowerCase()}. Check Vercel for details.`;
-      await markJob(jobId, { error_message: note, completed_at: new Date().toISOString() });
+      if (!result.lastCommitSha || !result.filesChanged.length) throw new AgentCannotCompleteError("No website changes were produced.");
+      p.paths = verifiedPaths([...(p.paths||[]),...(result.verificationPaths||[])],[...(p.result?.filesChanged||[]),...result.filesChanged]);
+      p.result = result; p.phase = "preview_build";
+      await mark({files_changed:result.filesChanged,agent_steps:result.steps,error_message:null});
+      await persist(); return;
+    }
+    if (p.phase === "preview_build" || p.phase === "live_build" || p.phase === "rollback_build") {
+      const production = p.phase !== "preview_build";
+      const sha = p.phase === "rollback_build" ? p.rollbackSha! : p.result!.lastCommitSha;
+      const branch = production ? connection.github_branch : p.branch;
+      const deploy = await websiteDeployment(connection.vercel_project_id,sha,branch,production,team)
+        || await ensureWebsiteDeployment(connection.vercel_project_id,sha,branch,production,team);
+      if (deploy.state === "ERROR" || deploy.state === "CANCELED") {
+        if (!production) { await repair("The preview did not build successfully. Inspect and correct the changed files for compilation, imports and syntax errors."); return; }
+        throw new AgentCannotCompleteError("Published deployment failed.");
+      }
+      if (deploy.state !== "READY") { await persist(30_000); return; }
+      if (p.phase === "rollback_build") {
+        if (project.productionId !== deploy.id) { await persist(30_000); return; }
+        await finish({status:"failed",phase:"restored",error_message:"The update did not pass its live checks. The previous website version has been restored; your request is saved for review."}); return;
+      }
+      p.deployment = deploy;
+      if (production) {
+        if (project.productionId !== deploy.id || !project.websiteUrl) { await persist(30_000); return; }
+        p.liveUrl = project.websiteUrl;
+        if(connection.website_url) {
+          const assigned=new URL(connection.website_url);
+          if(!project.aliases.includes(assigned.hostname))throw new AgentGuardrailError("The assigned public URL is not an alias of the verified deployment.");
+          p.liveUrl=assigned.origin;
+        }
+      }
+      p.evidence = []; p.phase = production ? "live_check" : "preview_check";
+      await persist(); return;
+    }
+    if (p.phase === "preview_check" || p.phase === "live_check") {
+      const live = p.phase === "live_check";
+      if (live && project.productionId !== p.deployment?.id) throw new AgentGuardrailError("The live deployment changed during verification.");
+      const path = p.paths!.find(path => !p.evidence?.some(e=>e.path===path && e.viewport==="desktop"));
+      if (path) {
+        const evidence = await capturePage({url:live?p.liveUrl!:p.deployment!.url,path,jobId,stage:`${live?"live":"preview"}-${p.attempts}`,bypass:live?undefined:project.bypass});
+        p.evidence = [...(p.evidence||[]),...evidence];
+      }
+      if (p.paths!.every(path=>p.evidence?.some(e=>e.path===path && e.viewport==="desktop"))) p.phase = live?"live_assess":"preview_assess";
+      await persist(); return;
+    }
+    if (p.phase === "preview_assess" || p.phase === "live_assess") {
+      const references=[];
+      for(const attachment of attachments.filter(a=>a.mimeType.startsWith('image/') && a.storagePath)) {
+        const ref=await downloadJarvisAttachmentBase64(attachment.storagePath!);
+        if(!ref)throw new Error("Reference media is unavailable for verification.");
+        references.push({name:attachment.name,...ref});
+      }
+      const assessment = await assessEvidence(job.user_message,p.evidence||[],references);
+      if (!assessment.passed) {
+        if (p.phase === "preview_assess") { await repair(assessment.findings); return; }
+        throw new AgentCannotCompleteError(assessment.findings);
+      }
+      if (p.phase === "preview_assess") { p.phase="publish"; await persist(); return; }
+      if (project.productionId !== p.deployment?.id || await getBranchHeadSha(connection.github_repo,connection.github_branch) !== p.result!.lastCommitSha) throw new AgentGuardrailError("The live version changed before verification completed.");
+      await finish({status:"deployed",phase:"verified",commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl,deployment_id:p.deployment!.id,deployment_url:p.liveUrl,
+        summary:"Your update is live. Rue checked the requested changes in desktop and mobile browsers.",error_message:null,
+        verification:{sha:p.result!.lastCommitSha,deploymentId:p.deployment!.id,checkedAt:new Date().toISOString(),paths:p.paths,viewports:["mobile","desktop"],checked:assessment.checked,evidence:p.evidence?.map(e=>e.screenshot)}}); return;
+    }
+    if (p.phase === "publish") {
+      await publishVerifiedCommit(connection.github_repo,connection.github_branch,p.baseSha,p.result!.lastCommitSha);
+      p.phase="live_build";
+      await mark({commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl});
+      await persist(); return;
     }
   } catch (error) {
-    if (error instanceof AgentRetryableError && state.retries < 8) {
-      state.retries += 1;
-      const delay = Math.min(120_000, Math.max(error.retryAfterMs, 2000 * 2 ** (state.retries - 1)));
-      state.nextAttemptAt = Date.now() + delay;
-      await saveWorkerState(jobId, state);
-      await markJob(jobId, { status: "queued", error_message: null, summary: "Rue is continuing your update. Progress is saved while the AI provider catches up." });
-      // The next request returns immediately and owns the delay in its after() callback.
-      await dispatchJarvisJob(jobId).catch(() => undefined);
-      return;
+    const p = state.pipeline;
+    const detail = error instanceof Error ? error.message : "Unknown worker failure";
+    console.error("Rue job needs recovery",jobId,detail);
+    await mark({internal_error:detail.slice(0,20000)});
+    if (connection && p?.result && ["publish","live_build","live_check","live_assess"].includes(p.phase)) {
+      const head = await getBranchHeadSha(connection.github_repo,connection.github_branch);
+      if (head === p.result.lastCommitSha) {
+        p.rollbackSha = await restoreWebsiteTree(connection.github_repo,connection.github_branch,p.result.lastCommitSha,p.baseSha,jobId);
+        p.phase="rollback_build"; await persist(); return;
+      }
     }
-    const isSoftFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError;
-    const message = error instanceof Error ? error.message : "Rue automation failed unexpectedly.";
-    await markJob(jobId, {
-      status: committed ? "committed" : "failed",
-      error_message: isSoftFailure ? message : `Automation error: ${message}`,
-      completed_at: new Date().toISOString(),
-    });
+    if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VercelAccessError) && state.retries < 20) {
+      state.retries++;
+      await persist(Math.min(120_000,error instanceof AgentRetryableError ? error.retryAfterMs : 3000*2**Math.min(state.retries,6))); return;
+    }
+    await finish({status:"failed",error_message:HELP,phase:p?.phase||"editing"});
   }
 }

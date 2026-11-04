@@ -1,9 +1,17 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import type { AgentCheckpoint } from "@/lib/jarvis/agent";
 import { isMissingStorageObject } from "@/lib/storage-errors";
+import type { PageEvidence } from "./verification";
+import type { RunCodingAgentResult } from "./agent";
+import { createHash } from "node:crypto";
 
 const BUCKET = "rue-worker-state";
-export type WorkerState = { agent?: AgentCheckpoint; retries: number; nextAttemptAt?: number };
+const knownBlobs=new Set<string>();
+export type WorkerState = { agent?: AgentCheckpoint; retries: number; nextAttemptAt?: number; pipeline?: {
+  branch: string; baseSha: string; phase: "editing"|"preview_build"|"preview_check"|"preview_assess"|"publish"|"live_build"|"live_check"|"live_assess"|"rollback_build";
+  result?: RunCodingAgentResult; attempts: number; findings?: string; paths?: string[]; evidence?: PageEvidence[];
+  deployment?: {id:string;url:string;state:string}; liveUrl?: string; rollbackSha?: string; started: number;
+} };
 export async function loadWorkerState(id: string): Promise<WorkerState> {
   const { data, error } = await supabaseAdmin.storage.from(BUCKET).download(`${id}.json`);
   if (error) {
@@ -11,10 +19,33 @@ export async function loadWorkerState(id: string): Promise<WorkerState> {
     if (await isMissingStorageObject(error)) return { retries: 0 };
     throw new Error("Saved editing progress is temporarily unavailable.");
   }
-  return JSON.parse(await data.text());
+  const state=JSON.parse(await data.text()) as WorkerState;
+  if(state.agent)for(const entry of state.agent.staged) {
+    if(typeof entry[1]!=="string" || !entry[1].startsWith("@blob:"))continue;
+    const key=entry[1].slice(6);
+    if(!key.startsWith(`${id}/blobs/`) || key.includes('..'))throw new Error("Invalid saved media reference.");
+    const {data:blob,error:blobError}=await supabaseAdmin.storage.from(BUCKET).download(key);
+    if(blobError||!blob)throw new Error("Saved media is temporarily unavailable.");
+    entry[1]=await blob.text();knownBlobs.add(key);
+  }
+  return state;
 }
 export async function saveWorkerState(id: string, state: WorkerState) {
-  const { error } = await supabaseAdmin.storage.from(BUCKET).upload(`${id}.json`, JSON.stringify(state), { contentType: "application/json", upsert: true });
+  // Persist large media separately; several uploads must not overflow the JSON checkpoint.
+  const staged: [string,string|null][]=[];
+  for(const [path,value] of state.agent?.staged||[]) {
+    if(value && value.length>500000) {
+      const key=`${id}/blobs/${createHash('sha256').update(value).digest('hex')}.json`;
+      if(!knownBlobs.has(key)) {
+        const {error}=await supabaseAdmin.storage.from(BUCKET).upload(key,value,{contentType:'application/json',upsert:true});
+        if(error)throw new Error("Could not save media progress.");
+        knownBlobs.add(key);
+      }
+      staged.push([path,`@blob:${key}`]);
+    }else staged.push([path,value]);
+  }
+  const saved={...state,...(state.agent?{agent:{...state.agent,staged}}:{})};
+  const { error } = await supabaseAdmin.storage.from(BUCKET).upload(`${id}.json`, JSON.stringify(saved), { contentType: "application/json", upsert: true });
   if (error) throw new Error("Could not save editing progress. Nothing further will be published.");
 }
 

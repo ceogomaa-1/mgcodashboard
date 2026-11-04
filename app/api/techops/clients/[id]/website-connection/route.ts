@@ -26,7 +26,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     .maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ connection: data ?? null }, { status: 200 });
+  const {data:requests,error:requestsError}=await supabaseAdmin.from("jarvis_change_requests")
+    .select("id,user_message,status,phase,internal_error,created_at,verification")
+    .eq("client_id",clientId).order("created_at",{ascending:false}).limit(10);
+  return NextResponse.json({ connection: data ?? null, requests:requests||[], requestsUnavailable:!!requestsError }, { status: 200 });
 }
 
 /**

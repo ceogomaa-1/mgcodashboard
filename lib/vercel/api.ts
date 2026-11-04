@@ -3,6 +3,7 @@
 // GitHub push actually resulted in a live deployment.
 
 const VERCEL_API_BASE = "https://api.vercel.com";
+export class VercelAccessError extends Error {}
 
 export type VercelDeployment = {
   id: string;
@@ -35,6 +36,7 @@ type ProviderProject = { id: string; name: string; accountId: string; link?: { o
 async function vercelJson(path: string) {
   const res = await fetch(`${VERCEL_API_BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
   const json = await res.json();
+  if([401,403,404].includes(res.status))throw new VercelAccessError(`Website hosting access unavailable (${res.status}).`);
   if (!res.ok) throw new Error(json.error?.message || `Vercel request failed (${res.status})`);
   return json;
 }
@@ -83,6 +85,41 @@ export async function getProject(projectId: string, teamId?: string): Promise<Ve
   const search = new URLSearchParams();
   if (teamId) search.set("teamId", teamId);
   return projectSummary(await vercelJson(`/v9/projects/${encodeURIComponent(projectId)}?${search}`));
+}
+
+export async function websiteProject(projectId: string, teamId?: string) {
+  const query = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  const project = await vercelJson(`/v9/projects/${encodeURIComponent(projectId)}${query}`);
+  const bypass = Object.entries(project.protectionBypass || {}).find(([,entry]) => (entry as {scope?:string}).scope === "automation-bypass")?.[0];
+  return {...projectSummary(project), bypass: bypass || undefined, productionId: project.targets?.production?.id as string | undefined, aliases:(project.targets?.production?.alias||[]) as string[]};
+}
+
+export async function ensurePreviewAccess(projectId:string,teamId?:string) {
+  const project=await websiteProject(projectId,teamId);
+  if(project.bypass)return;
+  const query=teamId?`?teamId=${encodeURIComponent(teamId)}`:"";
+  const res=await fetch(`${VERCEL_API_BASE}/v1/projects/${encodeURIComponent(projectId)}/protection-bypass${query}`,{method:"PATCH",headers:{Authorization:`Bearer ${getToken()}`,"Content-Type":"application/json"},signal:AbortSignal.timeout(15000),body:JSON.stringify({generate:{note:"Rue private preview verification"}})});
+  if(!res.ok)throw new Error("Private preview verification access could not be configured.");
+}
+
+/** Used when the Git integration did not enqueue a build. Never changes project settings. */
+export async function ensureWebsiteDeployment(projectId:string,sha:string,branch:string,production:boolean,teamId?:string):Promise<VercelDeployment> {
+  const query=teamId?`?teamId=${encodeURIComponent(teamId)}`:"";
+  const project=await vercelJson(`/v9/projects/${encodeURIComponent(projectId)}${query}`);
+  if (project.link?.type!=="github" || !project.link.repoId) throw new Error("Website Git integration is unavailable.");
+  if (production && branch!==project.link.productionBranch || !production && branch===project.link.productionBranch) throw new Error("Unexpected deployment branch.");
+  const res=await fetch(`${VERCEL_API_BASE}/v13/deployments${query}`,{method:"POST",headers:{Authorization:`Bearer ${getToken()}`,"Content-Type":"application/json"},signal:AbortSignal.timeout(20000),body:JSON.stringify({name:project.name,project:projectId,...(production?{target:"production"}:{}),gitSource:{type:"github",repoId:String(project.link.repoId),ref:branch,sha}})});
+  const deploy=await res.json();
+  if(!res.ok)throw new Error(`Could not start website build (${res.status}).`);
+  return {id:deploy.id,url:`https://${deploy.url}`,state:deploy.readyState||deploy.state};
+}
+
+export async function websiteDeployment(projectId: string, sha: string, branch: string, production: boolean, teamId?: string): Promise<VercelDeployment|null> {
+  const search = new URLSearchParams({projectId,sha,limit:"20"});
+  if(teamId) search.set("teamId",teamId);
+  const body = await vercelJson(`/v6/deployments?${search}`);
+  const deployment = (body.deployments || []).find((d: {target?:string;meta?:Record<string,string>}) => d.meta?.githubCommitSha === sha && d.meta?.githubCommitRef === branch && (production ? d.target === "production" : d.target !== "production"));
+  return deployment ? {id:deployment.uid||deployment.id,url:`https://${deployment.url}`,state:deployment.state||deployment.readyState} : null;
 }
 
 /** Looks up the most recent deployment for a project matching a given commit sha. */

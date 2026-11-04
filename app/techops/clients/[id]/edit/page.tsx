@@ -74,6 +74,16 @@ export default function EditClient() {
   const [connectionExists, setConnectionExists] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [savingConnection, setSavingConnection] = useState(false);
+  const [rueRequests,setRueRequests]=useState<{id:string;user_message:string;status:string;phase:string;internal_error:string|null}[]>([]);
+  const [rueStatus,setRueStatus]=useState('');
+  async function refreshRueRequests() {
+    try {
+      const res=await fetch(`/api/techops/clients/${clientId}/website-connection`);
+      const data=await res.json();
+      if(!res.ok||data.requestsUnavailable)throw new Error('Unavailable');
+      setRueRequests(data.requests||[]);setRueStatus('');
+    }catch{setRueStatus('Could not load Rue requests. Please refresh to retry.');}
+  }
 
   const [githubRepos, setGithubRepos] = useState<
     { fullName: string; defaultBranch: string }[]
@@ -135,6 +145,7 @@ export default function EditClient() {
         try {
           const res = await fetch(`/api/techops/clients/${clientId}/website-connection`);
           const json = await res.json().catch(() => ({}));
+          if(res.ok)setRueRequests(json.requests||[]);
           if (res.ok && json.connection) {
             setConnectionExists(true);
             setWebsiteConnection({
@@ -409,12 +420,21 @@ export default function EditClient() {
                   </p>
 
                   <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="outline" onClick={refreshRueRequests}>Refresh Rue activity</Button>
                     <Button type="button" variant="outline" disabled={loadingProjects} onClick={refreshProjects}>
                       {loadingProjects ? 'Refreshing…' : 'Refresh projects'}
                     </Button>
                     <span className="text-xs text-slate-400">{githubRepos.length} repositories · {vercelProjects.length} projects</span>
                   </div>
                   <p className="text-xs text-slate-400">Missing a project? The connected tokens must have access to its GitHub repository and Vercel team. Only accessible projects can be listed.</p>
+                  {rueStatus && <p className="text-xs text-amber-300">{rueStatus}</p>}
+                  {rueRequests.length>0 && <details className="rounded-lg border border-white/10 p-3 text-sm text-slate-200">
+                    <summary className="cursor-pointer">Recent Rue requests · {rueRequests.filter(r=>r.status==='failed').length} need attention</summary>
+                    <div className="mt-3 space-y-3">{rueRequests.map(request=><div key={request.id} className="border-t border-white/10 pt-3">
+                      <p>{request.user_message}</p><p className="mt-1 text-xs text-slate-400">{request.status} · {request.phase.replaceAll('_',' ')}</p>
+                      {request.internal_error && <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-amber-200">{request.internal_error}</pre>}
+                    </div>)}</div>
+                  </details>}
                   {connectionError && (
                     <p className="text-xs text-red-400">{connectionError}</p>
                   )}
