@@ -34,11 +34,19 @@ export async function publicUrl(value: string) {
 }
 export async function capturePage(input: { url: string; path: string; jobId: string; stage: string; bypass?: string }) {
   const origin = (await publicUrl(input.url)).origin;
-  const browser = await playwright.launch(process.platform === "win32" ? { channel: "msedge", headless: true } : { executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
+  console.info("Rue browser check",input.jobId,"preparing browser");
+  const launch = process.platform === "win32" ? { channel: "msedge", headless: true } : { executablePath: await chromium.executablePath(), args: chromium.args, headless: true };
+  console.info("Rue browser check",input.jobId,"binary ready");
+  // Serverless Chromium's single-process mode does not reliably support incognito contexts.
+  // An empty userDataDir creates a fresh temporary default context for this check only.
+  const context = await playwright.launchPersistentContext("",{...launch,timeout:20000,serviceWorkers:"block",acceptDownloads:false,reducedMotion:"reduce"});
+  context.setDefaultTimeout(15000);
+  console.info("Rue browser check",input.jobId,"browser ready");
   const evidence: PageEvidence[] = [];
   try {
     for (const viewport of [{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1440, height: 1000 }]) {
-      const context = await browser.newContext({ viewport, serviceWorkers: "block", acceptDownloads: false, reducedMotion: "reduce" });
+      const page = await context.newPage();
+      await page.setViewportSize(viewport);
       try {
         // Bypass is scoped to this assigned deployment, never a global browser header.
         if (input.bypass) await context.request.get(origin, { headers: { "x-vercel-protection-bypass": input.bypass, "x-vercel-set-bypass-cookie": "true" }, maxRedirects: 0, timeout: 15000 });
@@ -55,11 +63,11 @@ export async function capturePage(input: { url: string; path: string; jobId: str
           } catch { return route.abort(); }
         });
         await context.routeWebSocket("**/*", socket => socket.close());
-        const page = await context.newPage();
         const errors: string[] = [];
         page.on("pageerror", error => errors.push(error.message.slice(0, 400)));
         page.on("response", response => { if (response.status() >= 400 && ["document","script","stylesheet","image","media"].includes(response.request().resourceType())) errors.push(`${response.status()}: ${new URL(response.url()).pathname}`); });
         const response = await page.goto(origin + input.path, { waitUntil: "domcontentloaded", timeout: 30000 });
+        console.info("Rue browser check",input.jobId,viewport.name,"page loaded");
         if (!response?.ok()) throw new Error("The preview page did not load successfully.");
         await page.evaluate(async () => { await Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,5000))]); });
         // Trigger lazy media while keeping extremely long pages bounded.
@@ -105,9 +113,13 @@ export async function capturePage(input: { url: string; path: string; jobId: str
         const { error } = await supabaseAdmin.storage.from(BUCKET).upload(key, screenshot, { contentType: "image/jpeg", upsert: true });
         if (error) throw new Error("Verification evidence could not be saved.");
         evidence.push({ path: input.path, viewport: viewport.name, screenshot: key, text: facts.text, media: facts.media, controls: [...facts.controls,...interactions], errors });
-      } finally { await context.close(); }
+      } finally { await page.close({runBeforeUnload:false}); }
     }
-  } finally { await browser.close(); }
+  } finally {
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try { await Promise.race([context.close(),new Promise<void>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Browser cleanup timed out.")),10000);})]); }
+    finally { if(timer)clearTimeout(timer); }
+  }
   return evidence;
 }
 
