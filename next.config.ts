@@ -7,8 +7,8 @@ const nextConfig: NextConfig = {
   // it's required from node_modules at runtime instead of being bundled.
   serverExternalPackages: ["node-ical", "@sparticuz/chromium", "playwright-core"],
   outputFileTracingIncludes: {
-    "/api/internal/jarvis/process": ["./node_modules/@sparticuz/chromium/bin/**/*"],
-    "/api/internal/jarvis/health": ["./node_modules/@sparticuz/chromium/bin/**/*"],
+    "/api/internal/jarvis/process": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
+    "/api/internal/jarvis/health": ["./node_modules/@sparticuz/chromium/**/*", "./node_modules/playwright-core/**/*"],
   },
 
   // Keep Turbopack scoped to this project so it doesn't crawl parent dirs.
