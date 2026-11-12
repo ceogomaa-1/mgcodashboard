@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowUpRight, ArrowRight, Plus, Users, Package, LayoutGrid, ChartNoAxesCombined, Search, RefreshCw, LogOut, ChevronRight, FileText, Wallet, Square, AlertCircle } from 'lucide-react';
+import { ArrowUpRight, ArrowRight, Plus, Users, Package, LayoutGrid, ChartNoAxesCombined, Search, RefreshCw, ChevronRight, Square, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import type { SalesCustomer, SalesProduct, summarizePayments } from '@/lib/billing/sales';
-import './sales.css';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { SalesSidebar } from '@/components/sales/sidebar';
 
 type Section<T> = { data: T | null; error: string | null };
 type Workspace = { rep: { name: string; email: string }; customers: Section<SalesCustomer[]>; products: Section<SalesProduct[]>; sales: Section<ReturnType<typeof summarizePayments>>; checkedAt: string; sandbox: boolean };
@@ -16,6 +17,7 @@ const money = (amount: number, currency: string) => new Intl.NumberFormat('en-CA
 
 export default function SalesRepDashboard() {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const [tab, setTab] = useState<Tab>('overview');
   const [data, setData] = useState<Workspace | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +31,7 @@ export default function SalesRepDashboard() {
     if (result.error) setError('Sign out failed. Please retry.');
     else router.push('/salesrep/login');
   }
-  async function refresh() {
+  const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const response = await fetch('/api/salesrep/workspace', { cache: 'no-store' });
@@ -39,9 +41,8 @@ export default function SalesRepDashboard() {
       setData(body);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to connect. Please retry.'); }
     finally { setLoading(false); }
-  }
-  useEffect(() => { void refresh(); /* initial load only */ // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [router]);
+  useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     const sync = () => { const value = location.hash.slice(1); if (nav.some(n => n.id === value)) setTab(value as Tab); };
     sync(); window.addEventListener('hashchange', sync); return () => window.removeEventListener('hashchange', sync);
@@ -77,12 +78,12 @@ export default function SalesRepDashboard() {
     <div className="sales-revenue-stats"><div><span>Payments</span><strong>{total?.count || 0}</strong></div><div><span>Collected</span><strong>{total ? money(total.gross,total.currency) : '—'}</strong></div><div><span>Refunded</span><strong>{total ? money(total.refunds,total.currency) : '—'}</strong></div></div></> : unavailable(data?.sales.error)}
     <div className="sales-panel-footer"><Square size={12}/> Square location total · includes tax & tips</div></section>;
 
-  return <div className="sales-workspace"><a className="sales-skip" href="#sales-main">Skip to content</a><aside className="sales-sidebar"><Link href="/salesrep/dashboard" className="sales-brand">MG<span>&</span>CO<span className="sales-brand-dot"/></Link><div className="sales-workspace-label">SALES WORKSPACE</div><nav aria-label="Sales navigation">{nav.map(n => <button key={n.id} onClick={() => navigate(n.id)} aria-current={tab === n.id ? 'page' : undefined}><n.icon size={18}/><span>{n.label}</span>{tab === n.id && <span className="sales-nav-dot"/>}</button>)}</nav><Link className="sales-sidebar-new" href="/salesrep/onboarding/new"><Plus size={17}/> New client</Link><div className="sales-sidebar-bottom"><span className="sales-workspace-label">YOUR WORKSPACE</span><Link href="/salesrep/submissions"><FileText size={17}/> Submissions</Link><Link href="/salesrep/commissions"><Wallet size={17}/> Commissions</Link><div className="sales-account"><span className="sales-avatar">{initials}</span><div><strong>{data?.rep.name || 'Sales team'}</strong><small>MG&CO Technologies</small></div><button aria-label="Sign out" onClick={signOut}><LogOut size={16}/></button></div></div></aside>
+  return <div className="sales-workspace"><a className="sales-skip" href="#sales-main">Skip to content</a><SalesSidebar active={tab} name={data?.rep.name} initials={initials} onNavigate={navigate} onSignOut={signOut}/>
     <main id="sales-main" className="sales-main"><header className="sales-topbar"><span>Workspace <ChevronRight size={13}/> <strong>{nav.find(n => n.id === tab)?.label}</strong></span><div><span className={`sales-connection ${healthy ? 'is-connected' : ''}`}><i/>{loading ? 'Syncing Square' : data?.sandbox ? 'Square sandbox' : healthy ? 'Square connected' : 'Connection needs attention'}</span><button className="sales-icon-button" aria-label="Refresh Square data" disabled={loading} onClick={refresh}><RefreshCw size={16} className={loading ? 'sales-spin' : ''}/></button><details className="sales-mobile-menu"><summary aria-label="Account and more tools">{initials}</summary><div><strong>{data?.rep.name || 'Sales team'}</strong><Link href="/salesrep/submissions">Submissions</Link><Link href="/salesrep/commissions">Commissions</Link><button onClick={signOut}>Sign out</button></div></details></div></header>
-    <div className="sales-heading"><div><span className="sales-eyebrow">MG&CO / SALES</span><h1>{tab === 'overview' ? 'A clear view. A strong start.' : tab === 'clients' ? 'Good business starts here.' : tab === 'products' ? 'Everything you have to offer.' : 'Every sale. In perspective.'}</h1><p>{tab === 'overview' ? `Welcome back, ${name}. Your next opportunity is one click away.` : tab === 'clients' ? 'Your existing clients, straight from Square.' : tab === 'products' ? 'Products, services, and subscriptions from your Square catalog.' : 'A live view of payments for your connected Square location.'}</p></div><Link className="sales-primary" href="/salesrep/onboarding/new"><Plus size={17}/> New client</Link></div>
+    <AnimatePresence mode="wait" initial={false}><motion.div key={tab} className="sales-view" initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduceMotion ? 0 : -4 }} transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}><div className="sales-heading"><div><span className="sales-eyebrow">MG&CO / SALES</span><h1>{tab === 'overview' ? 'Sales overview' : tab === 'clients' ? 'Clients' : tab === 'products' ? 'Products' : 'Total sales'}</h1><p>{tab === 'overview' ? `Welcome back, ${name}. Here’s your business at a glance.` : tab === 'clients' ? 'Your existing clients, straight from Square.' : tab === 'products' ? 'Products, services, and subscriptions from your Square catalog.' : 'A live view of payments for your connected Square location.'}</p></div><Link className="sales-primary" href="/salesrep/onboarding/new"><Plus size={17}/> New client</Link></div>
     {error && <div role="alert" className="sales-error"><AlertCircle size={18}/><span>{error}{data && ' Previously loaded data is shown below.'}</span><button onClick={refresh}>Retry</button></div>}
-    {tab === 'overview' && <><div className="sales-quick-grid"><Link className="sales-quick sales-quick-new" href="/salesrep/onboarding/new"><span className="sales-quick-top"><Plus size={20}/><ArrowUpRight size={17}/></span><strong>New client</strong><span>Start a new relationship</span></Link><button className="sales-quick" onClick={() => navigate('clients')}><span className="sales-quick-top"><Users size={20}/><ArrowUpRight size={17}/></span><strong>{data?.customers.data ? customers.length.toLocaleString() : '—'} <small>Clients</small></strong><span>Your existing client directory</span></button><button className="sales-quick" onClick={() => navigate('products')}><span className="sales-quick-top"><Package size={20}/><ArrowUpRight size={17}/></span><strong>{data?.products.data ? products.length.toLocaleString() : '—'} <small>Products</small></strong><span>Explore your Square catalog</span></button><button className="sales-quick" onClick={() => navigate('sales')}><span className="sales-quick-top"><ChartNoAxesCombined size={20}/><ArrowUpRight size={17}/></span><strong className="sales-quick-total">{sales ? total ? money(total.net,total.currency) : 'No sales yet' : '—'}</strong><span>Total sales · last 30 days</span></button></div><div className="sales-overview-grid">{salesPanel}<section className="sales-start"><div className="sales-start-top"><span className="sales-eyebrow">MAKE YOUR NEXT MOVE</span><ArrowUpRight size={20}/></div><div className="sales-orbit" aria-hidden="true"><div/><div/><span><Plus size={34}/></span></div><h2>From first hello.<br/>To what’s next.</h2><p>Bring a new client on board.<br/>We’ll take it from there.</p><Link href="/salesrep/onboarding/new">Add a new client <ArrowRight size={17}/></Link></section>{clientsPanel()}{productsPanel()}</div></>}
+    {tab === 'overview' && <><div className="sales-quick-grid"><Link className="sales-quick sales-quick-new" href="/salesrep/onboarding/new"><span className="sales-quick-top"><Plus size={20}/><ArrowUpRight size={17}/></span><strong>New client</strong><span>Start a new relationship</span></Link><button className="sales-quick" onClick={() => navigate('clients')}><span className="sales-quick-top"><Users size={20}/><ArrowUpRight size={17}/></span><strong>{data?.customers.data ? customers.length.toLocaleString() : '—'} <small>Clients</small></strong><span>Your existing client directory</span></button><button className="sales-quick" onClick={() => navigate('products')}><span className="sales-quick-top"><Package size={20}/><ArrowUpRight size={17}/></span><strong>{data?.products.data ? products.length.toLocaleString() : '—'} <small>Products</small></strong><span>Explore your Square catalog</span></button><button className="sales-quick" onClick={() => navigate('sales')}><span className="sales-quick-top"><ChartNoAxesCombined size={20}/><ArrowUpRight size={17}/></span><strong className="sales-quick-total">{sales ? total ? money(total.net,total.currency) : 'No sales yet' : '—'}</strong><span>Total sales · last 30 days</span></button></div><div className="sales-overview-grid">{salesPanel}<section className="sales-start"><div className="sales-start-top"><span className="sales-eyebrow">MAKE YOUR NEXT MOVE</span><ArrowUpRight size={20}/></div><div className="sales-orbit" aria-hidden="true"><div/><div/><span><Plus size={34}/></span></div><h2>Your next client.<br/>Starts here.</h2><p>Bring a new client on board.<br/>We’ll take it from there.</p><Link href="/salesrep/onboarding/new">Add a new client <ArrowRight size={17}/></Link></section>{clientsPanel()}{productsPanel()}</div></>}
     {tab === 'clients' && clientsPanel(true)}{tab === 'products' && productsPanel(true)}{tab === 'sales' && <div className="sales-full-revenue">{salesPanel}<p className="sales-method">This is the connected location’s total, not individual rep revenue. Completed payments include tax and tips; refunds against those payments are deducted. The period covers today and the previous 29 calendar days in UTC. Different currencies are shown separately.</p></div>}
-    <footer className="sales-footer"><span>MG&CO TECHNOLOGIES</span><span aria-live="polite">{data ? `Last synced ${new Date(data.checkedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : 'Your sales workspace'} · Powered by Square</span></footer></main></div>;
+    </motion.div></AnimatePresence><footer className="sales-footer"><span>MG&CO TECHNOLOGIES</span><span aria-live="polite">{data ? `Last synced ${new Date(data.checkedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}` : 'Your sales workspace'} · Powered by Square</span></footer></main></div>;
 }
 function SearchField({value,onChange,placeholder}:{value:string;onChange:(value:string)=>void;placeholder:string}) { return <label className="sales-search"><Search size={18}/><input aria-label={placeholder} placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)}/>{value && <button aria-label="Clear search" onClick={() => onChange('')}>Clear</button>}</label>; }

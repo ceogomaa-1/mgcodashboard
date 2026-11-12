@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRef, useState, useId, isValidElement, cloneElement } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { SalesSidebar } from '@/components/sales/sidebar';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -21,7 +22,6 @@ import {
   StickyNote,
   CheckCircle2,
   Loader2,
-  TrendingUp,
   PenLine,
   FileText,
   RotateCcw,
@@ -159,7 +159,7 @@ function SignaturePad({
 
   return (
     <div className="space-y-3">
-      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#1c2230]">
+      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#242320]">
         {!hasStrokes && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
             <span className="font-['Caveat',_cursive] text-xl text-white/10 select-none">
@@ -198,7 +198,7 @@ function SignaturePad({
           type="button"
           onClick={confirmSign}
           disabled={!hasStrokes}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition-all hover:shadow-orange-500/35 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="sales-primary"
         >
           <PenLine className="h-3.5 w-3.5" /> Confirm Signature
         </button>
@@ -209,7 +209,8 @@ function SignaturePad({
 
 /* ── Main Page ── */
 export default function NewOnboardingPage() {
-  const router = useRouter();
+  const reduceMotion = useReducedMotion();
+  const [direction, setDirection] = useState(1);
   const [step, setStep]       = useState(1);
   const [form, setForm]       = useState<FormData>(EMPTY);
   const [submitting, setSubmitting] = useState(false);
@@ -257,10 +258,11 @@ export default function NewOnboardingPage() {
     const err = validateStep();
     if (err) { setError(err); return; }
     setError('');
+    setDirection(1);
     setStep(s => s + 1);
   };
 
-  const back = () => { setError(''); setStep(s => s - 1); };
+  const back = () => { setError(''); setDirection(-1); setStep(s => s - 1); };
 
   const submit = async () => {
     const err = validateStep();
@@ -281,8 +283,8 @@ export default function NewOnboardingPage() {
         throw new Error(j.error || 'Submission failed');
       }
       setDone(true);
-    } catch (e: any) {
-      setError(e.message || 'Something went wrong. Try again.');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
     } finally {
       setSubmitting(false);
     }
@@ -291,23 +293,19 @@ export default function NewOnboardingPage() {
   /* ── Success screen ── */
   if (done) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0f1117] p-4">
-        <div className="pointer-events-none fixed inset-0">
-          <div className="absolute left-1/4 top-1/4 h-[400px] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-orange-500/10 blur-[100px]" />
-          <div className="absolute right-1/4 bottom-1/4 h-[350px] w-[350px] rounded-full bg-blue-500/8 blur-[90px]" />
-        </div>
+      <div className="sales-workspace sales-onboarding"><SalesSidebar active="new"/><main className="sales-main sales-success"><div className="sales-panel sales-success-card">
         <div className="relative z-10 w-full max-w-md text-center">
-          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full border border-orange-500/20 bg-orange-500/10 shadow-[0_0_40px_rgba(249,115,22,0.2)]">
-            <CheckCircle2 className="h-10 w-10 text-orange-400" />
+          <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full border border-[#dbb28c]/20 bg-[#dbb28c]/10 ">
+            <CheckCircle2 className="h-10 w-10 text-[#dbb28c]" />
           </div>
-          <h2 className="text-3xl font-extrabold text-white">Submitted!</h2>
+          <h2 className="text-3xl font-medium text-white">Submitted!</h2>
           <p className="mt-3 text-neutral-400">
             <span className="font-semibold text-white">{form.business_name}</span> has been sent to TechOps for review, along with the signed proposal.
           </p>
           <div className="mt-8 flex flex-col gap-3">
             <button
               onClick={() => { setDone(false); setForm(EMPTY); setStep(1); setReviewAcked(false); }}
-              className="rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition-all hover:shadow-orange-500/35"
+              className="sales-primary"
             >
               Submit Another Client
             </button>
@@ -319,96 +317,39 @@ export default function NewOnboardingPage() {
             </Link>
           </div>
         </div>
-      </div>
+      </div></main></div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#0f1117] text-white">
-      {/* Background */}
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <div className="absolute -left-40 -top-40 h-[550px] w-[550px] rounded-full bg-orange-500/10 blur-[120px]" />
-        <div className="absolute -right-40 top-0 h-[500px] w-[500px] rounded-full bg-blue-500/8 blur-[110px]" />
-        <div className="absolute bottom-0 left-1/2 h-[300px] w-[300px] -translate-x-1/2 rounded-full bg-white/[0.04] blur-[80px]" />
-        <div
-          className="absolute inset-0 opacity-[0.1]"
-          style={{
-            backgroundImage: 'radial-gradient(rgba(255,255,255,0.4) 1px, transparent 1px)',
-            backgroundSize: '28px 28px',
-          }}
-        />
-      </div>
-
-      {/* Nav */}
-      <nav className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#0f1117]/80 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-3xl items-center gap-4 px-6 py-4">
-          <Link
-            href="/salesrep/dashboard"
-            className="flex items-center gap-2 text-sm text-neutral-500 transition-colors hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" /> Dashboard
-          </Link>
-          <div className="flex items-center gap-1.5 text-sm">
-            <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-orange-500 to-amber-400">
-              <TrendingUp className="h-3 w-3 text-white" />
-            </div>
-            <span className="font-semibold text-white">New Client Onboarding</span>
-          </div>
-        </div>
-      </nav>
-
-      <main className="relative z-10 mx-auto max-w-3xl px-6 py-10">
-        {/* Step Indicator */}
-        <div className="mb-10">
-          <div className="flex items-center justify-between">
-            {STEPS.map((s, i) => {
-              const Icon   = s.icon;
-              const active = step === s.id;
-              const isDone = step > s.id;
-              return (
-                <div key={s.id} className="flex flex-1 items-center">
-                  <div className="flex flex-col items-center gap-1.5">
-                    <div className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-all duration-300 ${
-                      isDone  ? 'border-orange-500/50 bg-orange-600 text-white shadow-[0_0_15px_rgba(249,115,22,0.3)]'
-                      : active ? 'border-orange-500/50 bg-orange-500/15 text-orange-300'
-                      : 'border-white/10 bg-white/[0.03] text-neutral-600'
-                    }`}>
-                      {isDone ? <CheckCircle2 className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
-                    </div>
-                    <span className={`hidden sm:block text-xs font-medium ${
-                      active ? 'text-orange-300' : isDone ? 'text-neutral-400' : 'text-neutral-700'
-                    }`}>
-                      {s.label}
-                    </span>
-                  </div>
-                  {i < STEPS.length - 1 && (
-                    <div className={`mx-2 mb-4 h-px flex-1 transition-all duration-500 ${
-                      step > s.id ? 'bg-orange-500/40' : 'bg-white/[0.07]'
-                    }`} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
+    <div className="sales-workspace sales-onboarding">
+      <a className="sales-skip" href="#onboarding-main">Skip to form</a>
+      <SalesSidebar active="new"/>
+      <main id="onboarding-main" className="sales-main">
+        <header className="sales-topbar"><span><Link href="/salesrep/dashboard">Workspace</Link><ArrowRight size={13}/><strong>New client</strong></span><Link className="sales-text-button" href="/salesrep/dashboard"><ArrowLeft size={15}/> Back to overview</Link></header>
+        <div className="sales-heading"><div><span className="sales-eyebrow">CLIENT ONBOARDING</span><h1>Let’s get to know your client.</h1><p>A few details now. A smooth handoff to TechOps.</p></div><span className="sales-period">Step {step} of {STEPS.length}</span></div>
+        <div className="sales-intake-layout">
+          <aside className="sales-intake-guide" aria-label="Onboarding progress"><ol>{STEPS.map(s => {
+            const active = step === s.id; const complete = step > s.id;
+            return <li key={s.id} aria-current={active ? 'step' : undefined} className={complete ? 'is-complete' : ''}><span className="sales-step-number">{complete ? <CheckCircle2 size={17}/> : String(s.id).padStart(2, '0')}</span><span><strong>{s.label}</strong><small>{s.id === 1 ? 'The business and your contact' : s.id === 2 ? 'How they work today' : s.id === 3 ? 'The right fit for their business' : 'One final look, then sign'}</small></span></li>;
+          })}</ol><div className="sales-guide-note"><FileText size={20}/><h3>A thoughtful first step.</h3><p>We’ll use these details to prepare the client’s setup. You can move back through the steps before submitting.</p></div></aside>
         {/* Form Card */}
-        <div className="overflow-hidden rounded-3xl border border-white/[0.08] bg-[#151923]/70 backdrop-blur-sm">
-          <div className="h-px bg-gradient-to-r from-transparent via-orange-500/40 to-transparent" />
+        <div className="sales-panel sales-intake-card">
 
-          <div className="p-8">
+          <div className="sales-intake-body">
             {error && (
-              <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/8 px-4 py-3 text-sm text-red-300">
+              <div role="alert" className="sales-error">
                 {error}
               </div>
             )}
 
             {/* ── STEP 1: Business Information ── */}
+            <AnimatePresence mode="wait" initial={false}><motion.div key={step} initial={{ opacity: 0, x: reduceMotion ? 0 : direction * 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: reduceMotion ? 0 : direction * -8 }} transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}>
             {step === 1 && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Business Information</h2>
-                  <p className="mt-1 text-sm text-neutral-500">Start with the basics about this prospect.</p>
+                  <h2 className="text-xl font-medium text-white">Business Information</h2>
+                  <p className="mt-1 text-sm text-[#a9a39a]">The business details and the person we’ll be working with.</p>
                 </div>
                 <div className="grid gap-5 sm:grid-cols-2">
                   <Field icon={Building2} label="Business Name" required>
@@ -434,7 +375,7 @@ export default function NewOnboardingPage() {
                   </Field>
                 </div>
                 <div>
-                  <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-neutral-600">Location (optional)</p>
+                  <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#a9a39a]">Location (optional)</p>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field icon={MapPin} label="Street Address">
                       <input value={form.address} onChange={e => set('address', e.target.value)} placeholder="123 Main St" className={inputCls} />
@@ -457,8 +398,8 @@ export default function NewOnboardingPage() {
             {step === 2 && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Current Operations</h2>
-                  <p className="mt-1 text-sm text-neutral-500">Help us understand how they currently handle calls.</p>
+                  <h2 className="text-xl font-medium text-white">Current Operations</h2>
+                  <p className="mt-1 text-sm text-[#a9a39a]">Help us understand how they currently handle calls.</p>
                 </div>
                 <Field icon={Clock} label="Business Hours" required>
                   <select value={form.business_hours} onChange={e => set('business_hours', e.target.value)} className={inputCls}>
@@ -494,12 +435,12 @@ export default function NewOnboardingPage() {
             {step === 3 && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Services & Deal Details</h2>
-                  <p className="mt-1 text-sm text-neutral-500">What are they interested in and what's the deal structure?</p>
+                  <h2 className="text-xl font-medium text-white">Services & Deal Details</h2>
+                  <p className="mt-1 text-sm text-[#a9a39a]">What are they interested in and what is the deal structure?</p>
                 </div>
                 <div>
                   <label className="mb-3 block text-sm font-medium text-neutral-300">
-                    Services Interested In <span className="text-orange-400">*</span>
+                    Services Interested In <span className="text-[#dbb28c]">*</span>
                   </label>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     {SERVICES.map(svc => {
@@ -508,15 +449,16 @@ export default function NewOnboardingPage() {
                         <button
                           key={svc}
                           type="button"
+                          aria-pressed={checked}
                           onClick={() => toggleService(svc)}
                           className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm transition-all ${
                             checked
-                              ? 'border-orange-500/40 bg-orange-500/10 text-orange-100'
+                              ? 'border-[#dbb28c]/40 bg-[#dbb28c]/10 text-[#ead8c4]'
                               : 'border-white/[0.07] bg-white/[0.02] text-neutral-400 hover:border-white/15 hover:bg-white/[0.04]'
                           }`}
                         >
                           <div className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all ${
-                            checked ? 'border-orange-500 bg-orange-600' : 'border-white/15'
+                            checked ? 'border-[#dbb28c] bg-[#8d7255]' : 'border-white/15'
                           }`}>
                             {checked && <CheckSquare className="h-3 w-3 text-white" />}
                           </div>
@@ -562,8 +504,8 @@ export default function NewOnboardingPage() {
             {step === 4 && (
               <div className="space-y-7">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Review Proposal & Sign</h2>
-                  <p className="mt-1 text-sm text-neutral-500">
+                  <h2 className="text-xl font-medium text-white">Review Proposal & Sign</h2>
+                  <p className="mt-1 text-sm text-[#a9a39a]">
                     Review the MG&CO proposal with your client, then collect their e-signature below.
                   </p>
                 </div>
@@ -572,7 +514,7 @@ export default function NewOnboardingPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-2 text-sm font-medium text-neutral-300">
-                      <FileText className="h-3.5 w-3.5 text-orange-400" />
+                      <FileText className="h-3.5 w-3.5 text-[#dbb28c]" />
                       MG&CO Proposal Document
                     </label>
                     <a
@@ -584,7 +526,7 @@ export default function NewOnboardingPage() {
                       Open in tab <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
-                  <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#1c2230]">
+                  <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#242320]">
                     <iframe
                       src="/mgco-proposal.pdf"
                       title="MG&CO Restaurant Proposal"
@@ -592,23 +534,24 @@ export default function NewOnboardingPage() {
                       style={{ height: '480px', border: 'none' }}
                     />
                   </div>
-                  <p className="text-[11px] text-neutral-700">
-                    If the PDF does not display, use the "Open in tab" link above or ensure the file is placed at <code className="text-neutral-500">public/mgco-proposal.pdf</code>.
+                  <p className="text-[11px] text-[#a9a39a]">
+                    If the proposal does not display, select “Open in tab” to review it with your client.
                   </p>
                 </div>
 
                 {/* Acknowledgement */}
                 <button
                   type="button"
+                  aria-pressed={reviewAcked}
                   onClick={() => setReviewAcked(a => !a)}
                   className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3.5 text-sm text-left transition-all ${
                     reviewAcked
-                      ? 'border-orange-500/40 bg-orange-500/8 text-orange-100'
+                      ? 'border-[#dbb28c]/40 bg-[#dbb28c]/10 text-[#ead8c4]'
                       : 'border-white/[0.08] bg-white/[0.02] text-neutral-400 hover:border-white/15'
                   }`}
                 >
                   <div className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all ${
-                    reviewAcked ? 'border-orange-500 bg-orange-600' : 'border-white/15'
+                    reviewAcked ? 'border-[#dbb28c] bg-[#8d7255]' : 'border-white/15'
                   }`}>
                     {reviewAcked && <CheckSquare className="h-3 w-3 text-white" />}
                   </div>
@@ -618,19 +561,19 @@ export default function NewOnboardingPage() {
                 {/* Signature Section */}
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <PenLine className="h-3.5 w-3.5 text-orange-400" />
+                    <PenLine className="h-3.5 w-3.5 text-[#dbb28c]" />
                     <label className="text-sm font-medium text-neutral-300">
-                      Client Signature <span className="text-orange-400">*</span>
+                      Client Signature <span className="text-[#dbb28c]">*</span>
                     </label>
                   </div>
                   <div className={`rounded-2xl border p-4 transition-all ${
                     reviewAcked
-                      ? 'border-white/[0.08] bg-[#151923]/60'
-                      : 'border-white/[0.04] bg-[#151923]/30 opacity-50 pointer-events-none'
+                      ? 'border-white/[0.08] bg-[#242320]/60'
+                      : 'border-white/[0.04] bg-[#242320]/30 opacity-50 pointer-events-none'
                   }`}>
                     {!reviewAcked && (
-                      <p className="mb-3 text-xs text-neutral-600">
-                        Please confirm you've reviewed the proposal above before signing.
+                      <p className="mb-3 text-xs text-[#a9a39a]">
+                        Please confirm you have reviewed the proposal above before signing.
                       </p>
                     )}
                     <SignaturePad
@@ -639,16 +582,17 @@ export default function NewOnboardingPage() {
                       onClear={() => set('signature_data_url', '')}
                     />
                   </div>
-                  <p className="text-[11px] text-neutral-700">
+                  <p className="text-[11px] text-[#a9a39a]">
                     By signing, the client acknowledges they have reviewed and agree to the MG&CO service proposal and terms.
                   </p>
                 </div>
               </div>
             )}
+            </motion.div></AnimatePresence>
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between border-t border-white/[0.06] bg-[#0f1117]/40 px-8 py-5">
+          <div className="sales-intake-footer">
             <div>
               {step > 1 && (
                 <button
@@ -660,11 +604,11 @@ export default function NewOnboardingPage() {
               )}
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-xs text-neutral-700">Step {step} of {STEPS.length}</span>
+              <span className="text-xs text-[#a9a39a]">Step {step} of {STEPS.length}</span>
               {step < STEPS.length ? (
                 <button
                   onClick={next}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition-all hover:shadow-orange-500/35 active:scale-[0.98]"
+                  className="sales-primary"
                 >
                   Continue <ArrowRight className="h-4 w-4" />
                 </button>
@@ -672,7 +616,7 @@ export default function NewOnboardingPage() {
                 <button
                   onClick={submit}
                   disabled={submitting}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition-all hover:shadow-orange-500/35 disabled:opacity-60 active:scale-[0.98]"
+                  className="sales-primary"
                 >
                   {submitting
                     ? <><Loader2 className="h-4 w-4 animate-spin" /> Submitting…</>
@@ -681,13 +625,13 @@ export default function NewOnboardingPage() {
               )}
             </div>
           </div>
-        </div>
+        </div></div>
       </main>
     </div>
   );
 }
 
-const inputCls = 'w-full rounded-xl border border-white/[0.09] bg-[#1c2230]/80 px-4 py-2.5 text-sm text-white placeholder:text-neutral-700 outline-none transition-all focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/25 [&>option]:bg-[#1c2230]';
+const inputCls = 'sales-input';
 
 function Field({
   icon: Icon,
@@ -702,14 +646,15 @@ function Field({
   children: React.ReactNode;
   className?: string;
 }) {
+  const fieldId = useId();
   return (
     <div className={className}>
-      <label className="mb-2 flex items-center gap-1.5 text-sm font-medium text-neutral-300">
-        <Icon className="h-3.5 w-3.5 text-neutral-600" />
+      <label htmlFor={fieldId} className="mb-2 flex items-center gap-1.5 text-sm font-medium text-neutral-300">
+        <Icon className="h-3.5 w-3.5 text-[#a9a39a]" />
         {label}
-        {required && <span className="text-orange-400">*</span>}
+        {required && <span className="text-[#dbb28c]">*</span>}
       </label>
-      {children}
+      <div id={fieldId + '-group'}>{isValidElement<{ id?: string; required?: boolean }>(children) ? cloneElement(children, { id: fieldId, required }) : children}</div>
     </div>
   );
 }
