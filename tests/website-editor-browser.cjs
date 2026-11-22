@@ -2,14 +2,14 @@
 // no test content or media is written to EBCA or Supabase.
 const assert=require('node:assert/strict');const {chromium}=require('playwright-core');
 const {EDITOR_BRIDGE}=require('./load-ts.cjs')()('lib/website-editor/bridge.ts');
-const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+const png=require('node:fs').readFileSync('public/jarvis-logo.png');
 (async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{
  const context=await browser.newContext({viewport:{width:1500,height:1000}});let published={version:1,patches:[]},draft=null,uploadCount=0;
  const asset={path:'/mgco-media/test-photo.png',storagePath:'test/uploads/test-photo.png',previewUrl:'https://media.example.test/photo.png'};
  await context.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());const json=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
   if(u.hostname==='media.example.test'||u.pathname==='/mgco-media/test-photo.png')return route.fulfill({contentType:'image/png',body:png});
   if(u.hostname.endsWith('.supabase.co')){assert(u.pathname.includes('/storage/v1/object/upload/sign/'));uploadCount++;return json({Key:asset.storagePath});}
-  if(u.hostname==='ebca-sports-club.vercel.app'&&u.pathname==='/mgco-editor.js')return route.fulfill({contentType:'application/javascript',body:EDITOR_BRIDGE});
+  if(!process.env.EDITOR_TEST_LIVE_BRIDGE&&u.hostname==='ebca-sports-club.vercel.app'&&u.pathname==='/mgco-editor.js')return route.fulfill({contentType:'application/javascript',body:EDITOR_BRIDGE});
   if(u.hostname==='ebca-sports-club.vercel.app'&&u.pathname==='/mgco-content.json')return json(published);
   if(u.hostname==='www.mgcodashboard.com'){
    if(u.pathname==='/api/client/workspace')return json({client:{id:'test',industry:'Retail'},settings:{features:{rue:true},frozen:false},integration:{}});
@@ -22,7 +22,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
     if(body.action==='publish'){published=body.document;draft=null;return json({head:'b'.repeat(40),published:true});}
     throw Error('Unexpected action '+body.action);
    }
-   const response=await route.fetch({url:'http://localhost:3083'+u.pathname+u.search});return route.fulfill({response});
+   if(process.env.EDITOR_TEST_ORIGIN){const response=await route.fetch({url:process.env.EDITOR_TEST_ORIGIN+u.pathname+u.search});return route.fulfill({response});}return route.continue();
   }
   return route.continue();
  });
@@ -44,7 +44,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
  await p.getByRole('button',{name:'Save draft',exact:true}).click();await p.getByText('Draft saved privately. Your live website is unchanged.',{exact:true}).waitFor();
  await p.reload();await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
  await p.getByRole('button',{name:'Publish changes',exact:true}).click();await p.getByText('Published. Your website is live.',{exact:true}).waitFor({timeout:20000});assert.equal(published.patches[0].src,asset.path);assert.equal(uploadCount,1);
- const visitor=await context.newPage();await visitor.goto('https://ebca-sports-club.vercel.app/',{waitUntil:'networkidle'});const live=visitor.locator('img[src="/mgco-media/test-photo.png"]');await live.waitFor();assert(await live.evaluate(i=>i.complete&&i.naturalWidth>0&&!i.srcset));
+ const visitor=await context.newPage();await visitor.goto('https://ebca-sports-club.vercel.app/',{waitUntil:'networkidle'});const live=visitor.locator('img[src="/mgco-media/test-photo.png"]');await live.waitFor();await visitor.waitForFunction(()=>{const i=document.querySelector('img[src="/mgco-media/test-photo.png"]');return i?.complete&&i.naturalWidth>0&&!i.srcset&&i.currentSrc.endsWith('/mgco-media/test-photo.png');},{},{timeout:15000});
  assert(!await visitor.locator('[data-mgco-overlay]').count());assert.deepEqual(errors,[]);
  console.log('PASS: real EBCA responsive photo upload, image rendering, undo/redo, page picker including dynamic programs, page switch retains edits, saved draft reload, simulated publish and visitor render. No live content changed.');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
