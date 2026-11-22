@@ -59,3 +59,29 @@ test('editor ignores requested client IDs and rejects another client’s media',
  const response=await route.POST(new Request('https://www.mgcodashboard.com/api/client/website-editor',{method:'POST',body:JSON.stringify({action:'media',clientId:'victim',github_repo:'owner/victim',storagePath:'22222222-2222-2222-2222-222222222222/uploads/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-photo.png'})}));
  assert.equal(scoped,clientId);assert.equal(response.status,400);assert.match((await response.json()).error,/does not belong/);
 });
+
+test('responsive replacements override picture sources, survive rerenders and undo exactly',async()=>{
+ const {dom,w,send,messages}=await setup(undefined,true);
+ const picture=w.document.createElement('picture');picture.innerHTML='<source srcset="/wide.webp 2x" sizes="100vw"><img src="/old.webp" srcset="/old-small.webp 1x, /old-large.webp 2x" sizes="100vw" loading="lazy">';w.document.querySelector('main').append(picture);
+ send({type:'connect'});picture.querySelector('img').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+ const selected=messages.filter(m=>m.type==='selected').at(-1).element;
+ const imagePatch={selector:selected.selector,page:'/',tag:'img',originalText:'',src:'https://media.example/new.png'};
+ send({type:'document',document:{version:1,patches:[imagePatch]}});
+ const img=picture.querySelector('img');assert.equal(img.srcset,'');assert.equal(picture.querySelector('source').srcset,'');assert.equal(img.src,imagePatch.src);
+ img.setAttribute('srcset','/old-again.webp 2x');await new Promise(r=>setTimeout(r,180));assert.equal(img.srcset,'');
+ send({type:'document',document:{version:1,patches:[]}});assert.equal(img.getAttribute('src'),'/old.webp');assert.equal(img.srcset,'/old-small.webp 1x, /old-large.webp 2x');assert.equal(picture.querySelector('source').srcset,'/wide.webp 2x');assert.equal(img.getAttribute('loading'),'lazy');dom.window.close();
+});
+test('page discovery includes same-site dynamic pages and excludes external/download links',async()=>{
+ const {dom,w,send,messages}=await setup(undefined,true);w.document.querySelector('main').insertAdjacentHTML('beforeend','<a href="/programs/soccer">Soccer</a><a href="https://elsewhere.example/about">Elsewhere</a><a href="/file.pdf">Download</a>');send({type:'connect'});
+ const pages=messages.find(m=>m.type==='pages').pages;assert(pages.some(p=>p.path==='/contact'));assert(pages.some(p=>p.path==='/programs/soccer'));assert(!pages.some(p=>p.path==='/file.pdf'));assert(!pages.some(p=>p.label==='Elsewhere'));dom.window.close();
+});
+test('background images preview, restore, and reject unsafe URLs',async()=>{
+ const {dom,w,send,messages}=await setup(undefined,true);const main=w.document.querySelector('main');main.style.backgroundImage='url("https://example.com/original.png")';send({type:'connect'});main.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));const selection=messages.filter(m=>m.type==='selected').at(-1).element;assert.equal(selection.backgroundSrc,'https://example.com/original.png');
+ const p={selector:selection.selector,tag:'main',originalText:'',page:'/',backgroundSrc:'https://example.com/new.png'};send({type:'document',document:{version:1,patches:[p]}});assert(main.style.backgroundImage.includes('new.png'));send({type:'document',document:{version:1,patches:[]}});assert(main.style.backgroundImage.includes('original.png'));
+ const {validateDocument}=load('lib/website-editor/schema.ts');assert.throws(()=>validateDocument({version:1,patches:[{...p,backgroundSrc:'javascript:alert(1)'}]}));dom.window.close();
+});
+test('repository pages include static app routes and route groups without guessing dynamic URLs',()=>{
+ const {editorPages}=load('lib/website-editor/server.ts');const paths=editorPages(['src/app/page.tsx','src/app/about/page.tsx','src/app/(public)/gallery/page.tsx','src/app/programs/[slug]/page.tsx','src/app/api/data/route.ts','pages/contact.tsx']).map(p=>p.path);
+ assert.deepEqual(paths,['/','/about','/contact','/gallery']);
+});
+

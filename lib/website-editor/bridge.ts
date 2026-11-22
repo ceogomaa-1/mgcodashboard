@@ -1,12 +1,29 @@
 // This small public runtime applies published content. Editing controls activate only
 // inside an iframe after a message from the dashboard's exact trusted origin.
+export const EDITOR_BRIDGE_VERSION = 2;
 export const EDITOR_BRIDGE = String.raw`(() => {
   if (window.__mgcoBridge) return;
-  window.__mgcoBridge = true;
+  window.__mgcoBridge = 2;
   const allowed = ['https://www.mgcodashboard.com', 'https://mgcodashboard.com'];
   let origin = '', session = '', editing = false, selected = null, overlay = null;
   let documentState = {version:1, patches:[]}, timer, applying = false;
   const originals = new Map(), inserted = new Map();
+  const attributes = ['style','src','srcset','sizes','href','alt','loading','data-src','data-srcset'];
+  let pagesKey = '';
+  function reportPages() {
+    if (!editing) return;
+    const pages = new Map([[location.pathname, document.title || location.pathname]]);
+    for (const a of document.querySelectorAll('a[href]')) {
+      try {
+        const u = new URL(a.getAttribute('href'), location.href);
+        if (u.origin !== location.origin || /\.(?:pdf|png|jpe?g|webp|gif|svg|mp4|zip)$/i.test(u.pathname)) continue;
+        pages.set(u.pathname, (a.textContent || '').trim().replace(/\s+/g,' ').slice(0,80) || u.pathname);
+      } catch {}
+    }
+    const rows = Array.from(pages, ([path,label]) => ({path,label}));
+    const key = JSON.stringify(rows);
+    if (key !== pagesKey) { pagesKey = key; send('pages',{pages:rows}); }
+  }
   const ownText = el => Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
   const selector = el => {
     const parts = [];
@@ -20,13 +37,13 @@ export const EDITOR_BRIDGE = String.raw`(() => {
   const send = (type, data = {}) => { if (origin) parent.postMessage({channel:'mgco-editor', session, type, ...data}, origin); };
   const safeUrl = value => typeof value === 'string' && !/[\u0000-\u0020\\]/.test(value) && (/^\/(?!\/)/.test(value) || /^#[\w-]*$/.test(value) || /^https:\/\//i.test(value));
   function remember(el) {
-    if (!originals.has(el)) originals.set(el, {text:ownText(el), nodes:Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => [n,n.textContent]), style:el.getAttribute('style'), src:el.getAttribute('src'), href:el.getAttribute('href'), alt:el.getAttribute('alt')});
+    if (!originals.has(el)) originals.set(el, {text:ownText(el), nodes:Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => [n,n.textContent]), ...Object.fromEntries(attributes.map(key => [key,el.getAttribute(key)]))});
     return originals.get(el);
   }
   function restore() {
     for (const [el, before] of originals) {
       before.nodes.forEach(([n,text]) => { if (n.parentNode === el && n.textContent !== text) n.textContent = text; });
-      for (const key of ['style','src','href','alt']) {
+      for (const key of attributes) {
         if (before[key] === null) { if (el.hasAttribute(key)) el.removeAttribute(key); }
         else if (el.getAttribute(key) !== before[key]) el.setAttribute(key,before[key]);
       }
@@ -63,7 +80,24 @@ export const EDITOR_BRIDGE = String.raw`(() => {
       const before = remember(el);
       if (before.text.slice(0,2000) !== p.originalText) { skipped++; continue; }
       if (typeof p.text === 'string' && before.nodes.length) before.nodes.forEach(([n], i) => { const value = i === 0 ? p.text : ''; if (n.parentNode === el && n.textContent !== value) n.textContent = value; });
-      if (p.src && ['IMG','VIDEO'].includes(el.tagName) && safeUrl(p.src) && el.getAttribute('src') !== p.src) el.setAttribute('src',p.src);
+      if (p.src && ['IMG','VIDEO'].includes(el.tagName) && safeUrl(p.src)) {
+        if (el.tagName === 'IMG') {
+          for (const key of ['srcset','sizes','data-src','data-srcset']) el.removeAttribute(key);
+          if (el.parentElement?.tagName === 'PICTURE') for (const source of el.parentElement.querySelectorAll('source')) {
+            remember(source); source.removeAttribute('srcset'); source.removeAttribute('sizes');
+          }
+          el.setAttribute('loading','eager');
+        }
+        if (el.getAttribute('src') !== p.src) {
+          if (editing) el.addEventListener('error', () => { if (el.getAttribute('src') === p.src) send('media-error',{message:'This image or video could not load. Check the URL or upload another file.'}); }, {once:true});
+          el.setAttribute('src',p.src);
+          if (el.tagName === 'VIDEO') el.load();
+        }
+      }
+      if (p.backgroundSrc && safeUrl(p.backgroundSrc)) {
+        const value = 'url(' + JSON.stringify(p.backgroundSrc) + ')';
+        if (el.style.backgroundImage !== value) el.style.backgroundImage = value;
+      }
       if (p.href && el.tagName === 'A' && safeUrl(p.href) && el.getAttribute('href') !== p.href) el.setAttribute('href',p.href);
       if (typeof p.alt === 'string' && el.tagName === 'IMG' && el.getAttribute('alt') !== p.alt) el.alt = p.alt;
       for (const [key,value] of Object.entries(p.style || {})) if (['color','backgroundColor','fontSize','borderRadius','padding','textAlign'].includes(key) && el.style[key] !== value) el.style[key] = value;
@@ -76,8 +110,8 @@ export const EDITOR_BRIDGE = String.raw`(() => {
         after = added;
       }
     }
-    observer.observe(document.body,{childList:true,subtree:true,characterData:true}); applying = false;
-    if (editing) { position(); send('applied',{skipped}); }
+    observe(); applying = false;
+    if (editing) { position(); reportPages(); send('applied',{skipped}); }
   }
   function position() {
     if (!overlay || !selected?.isConnected) return;
@@ -86,17 +120,20 @@ export const EDITOR_BRIDGE = String.raw`(() => {
   }
   function select(el) {
     selected = el; const before = remember(el); const style = getComputedStyle(el);
-    send('selected',{element:{selector:selector(el),tag:el.tagName.toLowerCase(),originalText:before.text.slice(0,2000),page:location.pathname,text:ownText(el),canEditText:before.nodes.length > 0,src:el.getAttribute('src') || '',href:el.getAttribute('href') || '',alt:el.getAttribute('alt') || '',style:{color:style.color,backgroundColor:style.backgroundColor,fontSize:style.fontSize,borderRadius:style.borderRadius,padding:style.padding,textAlign:style.textAlign}}});
+    send('selected',{element:{selector:selector(el),tag:el.tagName.toLowerCase(),originalText:before.text.slice(0,2000),page:location.pathname,text:ownText(el),canEditText:before.nodes.length > 0,backgroundSrc:style.backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] || '',src:el.getAttribute('src') || '',href:el.getAttribute('href') || '',alt:el.getAttribute('alt') || '',style:{color:style.color,backgroundColor:style.backgroundColor,fontSize:style.fontSize,borderRadius:style.borderRadius,padding:style.padding,textAlign:style.textAlign}}});
     position();
   }
-  const observer = new MutationObserver(() => { if (!applying) { clearTimeout(timer); timer = setTimeout(() => apply(false),120); } });
+  const observer = new MutationObserver(records => {
+    if (!applying && records.some(r => !r.target.closest?.('[data-mgco-overlay]'))) { clearTimeout(timer); timer = setTimeout(() => apply(false),120); }
+  });
+  function observe() { observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['src','srcset','sizes','style','data-src','data-srcset','href']}); }
   window.addEventListener('message', event => {
     const d = event.data;
     if (event.source !== parent || parent === window || !allowed.includes(event.origin) || d?.channel !== 'mgco-editor') return;
     if (d.type === 'connect' && typeof d.session === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(d.session)) {
       origin = event.origin; session = d.session; editing = true;
       if (!overlay) { overlay = document.createElement('div'); overlay.dataset.mgcoOverlay = 'true'; document.body.append(overlay); }
-      send('ready',{page:location.pathname,title:document.title,version:1});
+      send('ready',{page:location.pathname,title:document.title,version:2}); pagesKey = ''; reportPages();
     } else if (origin === event.origin && d.session === session) {
       if (d.type === 'document' && d.document?.version === 1 && Array.isArray(d.document.patches)) { documentState = d.document; apply(true); }
       if (d.type === 'parent' && selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement);
@@ -115,7 +152,7 @@ export const EDITOR_BRIDGE = String.raw`(() => {
   addEventListener('scroll',position,true); addEventListener('resize',position);
   function start() {
     fetch('/mgco-content.json',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(data => { if (data?.version === 1 && !editing) { documentState = data; apply(false); } }).catch(() => {});
-    observer.observe(document.body,{childList:true,subtree:true,characterData:true});
+    observe();
   }
   if (document.readyState === 'complete') start(); else addEventListener('load',start,{once:true});
 })();`;

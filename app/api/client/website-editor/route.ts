@@ -4,6 +4,7 @@ import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { safeWebsiteUrl } from "@/lib/website-url";
 import { readEditor, installEditor, CONTENT_PATH, type EditorConnection } from "@/lib/website-editor/server";
+import { EDITOR_BRIDGE } from "@/lib/website-editor/bridge";
 import { validateDocument } from "@/lib/website-editor/schema";
 import { commitFiles, getBranchHeadSha, toBase64 } from "@/lib/github/api";
 import { BUCKET, downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
@@ -73,7 +74,7 @@ export async function POST(req: Request) {
     if (count) return NextResponse.json({ error: "Rue is currently editing your website. Your draft is safe; publish once Rue finishes." }, { status: 409 });
     const head = await getBranchHeadSha(ctx.connection.github_repo, ctx.connection.github_branch);
     if (head !== body.baseSha) return NextResponse.json({ error: "Your website changed since this draft started. Reload and review the latest version before publishing." }, { status: 409 });
-    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify(document, null, 2)) }];
+    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify(document, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
     let total = 0;
     for (const asset of assets) {
       if (!JSON.stringify(document).includes(asset.path)) continue;

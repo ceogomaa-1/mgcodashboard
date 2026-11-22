@@ -1,7 +1,7 @@
 export type EditorBlock = { id: string; kind: "section" | "text" | "button" | "image" | "video"; text: string; url?: string };
 export type EditorPatch = {
   selector: string; tag: string; originalText: string; page: string;
-  text?: string; href?: string; src?: string; alt?: string; hidden?: boolean;
+  text?: string; href?: string; src?: string; backgroundSrc?: string; alt?: string; hidden?: boolean;
   style?: Partial<Record<"color" | "backgroundColor" | "fontSize" | "borderRadius" | "padding" | "textAlign", string>>;
   blocks?: EditorBlock[];
 };
@@ -27,8 +27,8 @@ export function validateDocument(input: unknown): EditorDocument {
     for (const field of ["text", "alt"] as const) if (p[field] !== undefined) {
       if (typeof p[field] !== "string" || p[field]!.length > 10000) throw new Error("Text is too long."); clean[field] = p[field];
     }
-    for (const field of ["href", "src"] as const) if (p[field] !== undefined) {
-      if (typeof p[field] !== "string" || !editorUrl(p[field]!, field === "src")) throw new Error("Use a secure URL or a website-relative path.");
+    for (const field of ["href", "src", "backgroundSrc"] as const) if (p[field] !== undefined) {
+      if (typeof p[field] !== "string" || !editorUrl(p[field]!, field !== "href")) throw new Error("Use a secure URL or a website-relative path.");
       if (field === "src" && !["img", "video"].includes(p.tag)) throw new Error("Select an image or video first.");
       if (field === "href" && p.tag !== "a") throw new Error("Select a link first.");
       clean[field] = p[field];
