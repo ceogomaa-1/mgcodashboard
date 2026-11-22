@@ -57,7 +57,9 @@ export async function capturePage(input: { url: string; path: string; jobId: str
   console.info("Rue browser check",input.jobId,"binary ready");
   // Serverless Chromium's single-process mode does not reliably support incognito contexts.
   // An empty userDataDir creates a fresh temporary default context for this check only.
-  const context = await playwright.launchPersistentContext("",{...launch,timeout:20000,serviceWorkers:"block",acceptDownloads:false,reducedMotion:"reduce"});
+  // Let the page hydrate under its normal media preferences. Forcing reduced
+  // motion before hydration can change a site's initial React tree.
+  const context = await playwright.launchPersistentContext("",{...launch,timeout:20000,serviceWorkers:"block",acceptDownloads:false});
   context.setDefaultTimeout(15000);
   console.info("Rue browser check",input.jobId,"browser ready");
   const evidence: PageEvidence[] = [];
