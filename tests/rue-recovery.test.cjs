@@ -22,7 +22,7 @@ test('wrapped Supabase missing-object responses are distinguished from permissio
 });
 
 test('provider backpressure preserves Retry-After; permanent failures are not retried', async () => {
-  const {agentCompletion, AgentRetryableError, retryDelay} = loader()('lib/jarvis/retry.ts');
+  const {agentCompletion, AgentRetryableError, AgentPermanentError, retryDelay} = loader()('lib/jarvis/retry.ts');
   assert.equal(retryDelay('30'),30000);
   assert.equal(retryDelay(new Date(90000).toUTCString(),30000),60000);
   const before=global.fetch;
@@ -30,7 +30,7 @@ test('provider backpressure preserves Retry-After; permanent failures are not re
     global.fetch=async()=>new Response('{}',{status:429,headers:{'retry-after':'35'}});
     await assert.rejects(agentCompletion({},'test',1000),e=>e instanceof AgentRetryableError && e.retryAfterMs===35000);
     global.fetch=async()=>new Response('{}',{status:401});
-    await assert.rejects(agentCompletion({},'test',1000),e=>!(e instanceof AgentRetryableError) && e.message.includes('401'));
+    await assert.rejects(agentCompletion({},'test',1000),e=>e instanceof AgentPermanentError && e.message.includes('401'));
     global.fetch=async()=>{throw new DOMException('timeout','TimeoutError')};
     await assert.rejects(agentCompletion({},'test',1000),AgentRetryableError);
   } finally {global.fetch=before;}

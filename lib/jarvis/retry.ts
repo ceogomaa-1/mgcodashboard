@@ -2,6 +2,7 @@
 export class AgentRetryableError extends Error {
   constructor(message: string, public retryAfterMs = 15_000) { super(message); }
 }
+export class AgentPermanentError extends Error {}
 
 export function retryDelay(header: string | null, now = Date.now()) {
   if (!header) return 15_000;
@@ -24,7 +25,7 @@ export async function agentCompletion(body: unknown, apiKey: string, timeoutMs: 
   if ([408, 429, 500, 502, 503, 504].includes(response.status)) {
     throw new AgentRetryableError("The AI provider is temporarily busy. Your progress is saved and Rue will retry.", retryDelay(response.headers.get("retry-after")));
   }
-  if (!response.ok) throw new Error(`The AI provider rejected the request (${response.status}). Your team can check the account configuration.`);
+  if (!response.ok) throw new AgentPermanentError(`The AI provider rejected the request (${response.status}). Your team can check the account configuration.`);
   return response.json();
 }
 

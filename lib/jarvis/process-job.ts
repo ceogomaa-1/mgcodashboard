@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AgentRetryableError } from "./retry";
+import { AgentPermanentError, AgentRetryableError } from "./retry";
 import { loadWorkerState, saveWorkerState, type WorkerState } from "./checkpoint";
 import { readDashboardSettings } from "@/lib/client-controls-server";
 import { featureAllowed } from "@/lib/client-controls";
@@ -150,7 +150,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         p.phase="rollback_build"; await persist(); return;
       }
     }
-    if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VercelAccessError) && state.retries < 20) {
+    if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof AgentPermanentError || error instanceof VercelAccessError) && state.retries < 20) {
       state.retries++;
       await persist(Math.min(120_000,error instanceof AgentRetryableError ? error.retryAfterMs : 3000*2**Math.min(state.retries,6))); return;
     }

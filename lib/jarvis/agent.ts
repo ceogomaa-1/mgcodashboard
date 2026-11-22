@@ -215,7 +215,7 @@ function buildSystemPrompt(input: RunCodingAgentInput) {
 export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCodingAgentResult> {
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) throw new Error("Missing XAI_API_KEY.");
-  const model = process.env.XAI_JARVIS_AGENT_MODEL || "grok-build-0.1";
+  const model = process.env.XAI_JARVIS_AGENT_MODEL || "grok-4.3";
 
   const { repo, branch } = input;
   if (input.checkpoint?.result) return input.checkpoint.result;
