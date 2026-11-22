@@ -103,6 +103,16 @@ export async function capturePage(input: { url: string; path: string; jobId: str
         const response = await page.goto(origin + input.path, { waitUntil: "domcontentloaded", timeout: 30000 });
         console.info("Rue browser check",input.jobId,viewport.name,"page loaded");
         if (!response?.ok()) throw new Error("The preview page did not load successfully.");
+        // The club's opening dialog covers the coach portrait during its first
+        // seconds. Dismiss it through the same public control a visitor uses,
+        // then capture the page the client actually asked to change.
+        const intro = page.locator("dialog.club-intro");
+        if (await intro.count()) {
+          await intro.waitFor({state:"visible",timeout:2000}).catch(()=>undefined);
+          const skip = intro.locator("button.intro-skip");
+          if (await skip.isVisible()) await skip.click({timeout:3000});
+          await intro.waitFor({state:"hidden",timeout:6000}).catch(()=>undefined);
+        }
         await page.evaluate(async () => { await Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,5000))]); });
         // Trigger lazy media while keeping extremely long pages bounded.
         await page.evaluate(async () => {
