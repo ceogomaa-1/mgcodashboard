@@ -9,11 +9,25 @@ import { chatResponse } from "./retry";
 export type PageEvidence = { path: string; viewport: string; screenshot: string; text: string; media: unknown[]; controls: unknown[]; errors: string[] };
 const BUCKET = "rue-verification";
 async function screenshotPage(page: Page, viewport: {width:number;height:number}, height: number) {
+  const imageHeight = Math.max(viewport.height, Math.min(height, 12000));
+  const session = await page.context().newCDPSession(page);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    const shot = await Promise.race([
+      session.send("Page.captureScreenshot", {format:"jpeg",quality:65,clip:{x:0,y:0,width:viewport.width,height:imageHeight,scale:1},captureBeyondViewport:true}),
+      new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Direct screenshot timed out.")),20000);}),
+    ]);
+    return Buffer.from(shot.data,"base64");
+  } catch (error) {
+    console.warn("Rue direct screenshot fallback",error instanceof Error ? error.message : error);
+  } finally {
+    if(timer)clearTimeout(timer);
+    void session.detach().catch(()=>undefined);
+  }
   try {
     return await page.screenshot({ fullPage: true, type: "jpeg", quality: 65, animations: "allow", timeout: 25000 });
   } catch (error) {
     console.warn("Rue full-page screenshot fallback", error instanceof Error ? error.message : error);
-    const imageHeight = Math.max(viewport.height, Math.min(height, 12000));
     const tiles: {input:Buffer;top:number;left:number}[] = [];
     for (let y = 0; y < imageHeight; y += viewport.height) {
       await page.evaluate(scrollY => window.scrollTo(0, scrollY), y);
