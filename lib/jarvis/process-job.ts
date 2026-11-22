@@ -112,6 +112,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         p.evidence = [...(p.evidence||[]),...evidence];
       }
       if (p.paths!.every(path=>p.evidence?.some(e=>e.path===path && e.viewport==="desktop"))) p.phase = live?"live_assess":"preview_assess";
+      state.retries = 0;
       await persist(); return;
     }
     if (p.phase === "preview_assess" || p.phase === "live_assess") {

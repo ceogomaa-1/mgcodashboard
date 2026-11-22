@@ -117,7 +117,10 @@ export async function capturePage(input: { url: string; path: string; jobId: str
     }
   } finally {
     let timer:ReturnType<typeof setTimeout>|undefined;
+    // Evidence has already been captured and saved. A slow Chromium shutdown
+    // must not discard it and restart the entire browser verification phase.
     try { await Promise.race([context.close(),new Promise<void>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Browser cleanup timed out.")),10000);})]); }
+    catch(error) { console.warn("Rue browser cleanup",input.jobId,error instanceof Error ? error.message : error); }
     finally { if(timer)clearTimeout(timer); }
   }
   return evidence;
