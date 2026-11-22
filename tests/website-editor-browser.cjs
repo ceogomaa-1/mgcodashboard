@@ -37,7 +37,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
  await p.waitForFunction(()=>document.querySelector('input[aria-label="Page path"]'));
  await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
  assert(await frame().locator('img[src="https://media.example.test/photo.png"]').evaluate(i=>!i.srcset));
- await p.getByRole('button',{name:'Undo',exact:true}).click();await frame().locator('img[srcset]').first().waitFor();assert.equal(await frame().locator('img[srcset]').first().getAttribute('src'),original);
+ await p.getByRole('button',{name:'Undo',exact:true}).click();await frame().locator('img[src='+JSON.stringify(original)+'][srcset]').waitFor();
  await p.getByRole('button',{name:'Redo',exact:true}).click();await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
  await picker.selectOption('/about');await frame().locator('h1').waitFor();await p.getByText('Connecting the editing canvas…',{exact:true}).waitFor({state:'hidden'});
  await picker.selectOption('/');await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
@@ -48,4 +48,3 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
  assert(!await visitor.locator('[data-mgco-overlay]').count());assert.deepEqual(errors,[]);
  console.log('PASS: real EBCA responsive photo upload, image rendering, undo/redo, page picker including dynamic programs, page switch retains edits, saved draft reload, simulated publish and visitor render. No live content changed.');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
-

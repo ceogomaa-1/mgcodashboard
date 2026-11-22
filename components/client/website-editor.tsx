@@ -112,7 +112,7 @@ export function WebsiteEditor() {
     };
     const timer = setInterval(poll, 5000); void poll(); return () => clearInterval(timer);
   }, [pending]);
-  function change(next: EditorDocument) { setHistory(h => [...h.slice(-49), docRef.current]); setFuture([]); docRef.current = next; setDoc(next); setSaved(false); }
+  function change(next: EditorDocument) { const previous = docRef.current; setHistory(h => [...h.slice(-49), previous]); setFuture([]); docRef.current = next; setDoc(next); setSaved(false); }
   function patch(fields: Partial<EditorPatch>, target = selected) {
     if (!target) return;
     const latest = docRef.current;
