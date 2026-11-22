@@ -1,12 +1,30 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { chromium as playwright } from "playwright-core";
+import { chromium as playwright, type Page } from "playwright-core";
 import chromium from "@sparticuz/chromium";
+import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { chatResponse } from "./retry";
 
 export type PageEvidence = { path: string; viewport: string; screenshot: string; text: string; media: unknown[]; controls: unknown[]; errors: string[] };
 const BUCKET = "rue-verification";
+async function screenshotPage(page: Page, viewport: {width:number;height:number}, height: number) {
+  try {
+    return await page.screenshot({ fullPage: true, type: "jpeg", quality: 65, animations: "allow", timeout: 25000 });
+  } catch (error) {
+    console.warn("Rue full-page screenshot fallback", error instanceof Error ? error.message : error);
+    const imageHeight = Math.max(viewport.height, Math.min(height, 12000));
+    const tiles: {input:Buffer;top:number;left:number}[] = [];
+    for (let y = 0; y < imageHeight; y += viewport.height) {
+      await page.evaluate(scrollY => window.scrollTo(0, scrollY), y);
+      const top = await page.evaluate(() => window.scrollY);
+      const input = await page.screenshot({ type: "jpeg", quality: 65, animations: "allow", timeout: 20000 });
+      tiles.push({ input, top, left: 0 });
+    }
+    return sharp({create:{width:viewport.width,height:imageHeight,channels:3,background:"#fff"}})
+      .composite(tiles).jpeg({quality:65}).toBuffer();
+  }
+}
 export function verifiedPaths(paths: string[] = [], files: string[] = []) {
   const result = new Set(["/", ...paths]);
   for (const file of files) {
@@ -109,7 +127,7 @@ export async function capturePage(input: { url: string; path: string; jobId: str
         if (facts.media.some(m => !m.loaded)) errors.push("Visible images or videos did not finish loading.");
         if (facts.height > 12000) errors.push("The full page is too long to verify completely in this pass.");
         const key = `${input.jobId}/${input.stage}/${encodeURIComponent(input.path)}/${viewport.name}.jpg`;
-        const screenshot = await page.screenshot({ fullPage: true, type: "jpeg", quality: 65, animations: "disabled", timeout: 15000 });
+        const screenshot = await screenshotPage(page,viewport,facts.height);
         const { error } = await supabaseAdmin.storage.from(BUCKET).upload(key, screenshot, { contentType: "image/jpeg", upsert: true });
         if (error) throw new Error("Verification evidence could not be saved.");
         evidence.push({ path: input.path, viewport: viewport.name, screenshot: key, text: facts.text, media: facts.media, controls: [...facts.controls,...interactions], errors });
