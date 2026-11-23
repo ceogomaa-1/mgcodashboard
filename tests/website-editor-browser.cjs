@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
 const {EDITOR_BRIDGE}=require('./load-ts.cjs')()('lib/website-editor/bridge.ts');
 const png=require('node:fs').readFileSync('public/jarvis-logo.png');
 (async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{
- const context=await browser.newContext({viewport:{width:1500,height:1000}});let published={version:1,patches:[]},draft=null,uploadCount=0;
+ const context=await browser.newContext({viewport:{width:1500,height:1000}});let published={version:1,patches:[]},draft=null,uploadCount=0,publishStatus="VERIFYING";
  const asset={path:'/mgco-media/test-photo.png',storagePath:'test/uploads/test-photo.png',previewUrl:'https://media.example.test/photo.png'};
  await context.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());const json=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
   if(u.hostname==='media.example.test'||u.pathname==='/mgco-media/test-photo.png')return route.fulfill({contentType:'image/png',body:png});
@@ -15,18 +15,18 @@ const png=require('node:fs').readFileSync('public/jarvis-logo.png');
    if(u.pathname==='/api/client/workspace')return json({client:{id:'test',industry:'Retail'},settings:{features:{rue:true},frozen:false},integration:{}});
    if(u.pathname==='/api/client/jarvis/uploads')return json({path:asset.storagePath,token:'test-only'});
    if(u.pathname==='/api/client/website-editor'){
-    if(u.searchParams.has('deployment'))return json({status:'READY'});
+    if(u.searchParams.has('deployment'))return json({status:publishStatus});
     if(req.method()==='GET')return json({head:'a'.repeat(40),installed:true,websiteUrl:'https://ebca-sports-club.vercel.app/',document:published,draft,pages:[{path:'/',label:'Home'},{path:'/about',label:'About'},{path:'/gallery',label:'Gallery'}]});
     const body=req.postDataJSON();if(body.action==='media')return json(asset);
     if(body.action==='draft'){draft={document:body.document,baseSha:body.baseSha,assets:body.assets};return json({saved:true});}
-    if(body.action==='publish'){published=body.document;draft=null;return json({head:'b'.repeat(40),published:true});}
+    if(body.action==='publish'){published=body.document;draft={document:body.document,baseSha:'b'.repeat(40),pendingHead:'b'.repeat(40),assets:body.assets};return json({head:'b'.repeat(40),published:true});}
     throw Error('Unexpected action '+body.action);
    }
    if(process.env.EDITOR_TEST_ORIGIN){const response=await route.fetch({url:process.env.EDITOR_TEST_ORIGIN+u.pathname+u.search});return route.fulfill({response});}return route.continue();
   }
   return route.continue();
  });
- const p=await context.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const p=await context.newPage();p.setDefaultTimeout(60000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.goto('https://www.mgcodashboard.com/client/website-editor',{waitUntil:'domcontentloaded',timeout:120000});
  const picker=p.getByLabel('Website page');await picker.waitFor();
  const frame=()=>p.frameLocator('iframe[title="Private website editing preview"]');
@@ -43,8 +43,9 @@ const png=require('node:fs').readFileSync('public/jarvis-logo.png');
  await picker.selectOption('/');await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
  await p.getByRole('button',{name:'Save draft',exact:true}).click();await p.getByText('Draft saved privately. Your live website is unchanged.',{exact:true}).waitFor();
  await p.reload();await frame().locator('img[src="https://media.example.test/photo.png"]').waitFor();
- await p.getByRole('button',{name:'Publish changes',exact:true}).click();await p.getByText('Published. Your website is live.',{exact:true}).waitFor({timeout:20000});assert.equal(published.patches[0].src,asset.path);assert.equal(uploadCount,1);
+ await p.getByRole('button',{name:'Publish changes',exact:true}).click();await p.getByText('Checking your live website',{exact:true}).waitFor();assert.equal(await p.getByText('Published. Your website is live.',{exact:true}).count(),0);await p.reload();await p.getByRole('status',{name:'Publishing progress'}).waitFor();await p.getByText('Checking your live website',{exact:true}).waitFor();await p.screenshot({path:'artifacts/editor/studio-publishing.png',fullPage:true});publishStatus='READY';await p.getByText('Published. Your website is live.',{exact:true}).waitFor({timeout:20000});assert.equal(published.patches[0].src,asset.path);assert.equal(uploadCount,1);
  const visitor=await context.newPage();await visitor.goto('https://ebca-sports-club.vercel.app/',{waitUntil:'networkidle'});const live=visitor.locator('img[src="/mgco-media/test-photo.png"]');await live.waitFor();await visitor.waitForFunction(()=>{const i=document.querySelector('img[src="/mgco-media/test-photo.png"]');return i?.complete&&i.naturalWidth>0&&!i.srcset&&i.currentSrc.endsWith('/mgco-media/test-photo.png');},{},{timeout:15000});
  assert(!await visitor.locator('[data-mgco-overlay]').count());assert.deepEqual(errors,[]);
- console.log('PASS: real EBCA responsive photo upload, image rendering, undo/redo, page picker including dynamic programs, page switch retains edits, saved draft reload, simulated publish and visitor render. No live content changed.');
+ console.log('PASS: real EBCA responsive photo upload, image rendering, undo/redo, page picker including dynamic programs, page switch retains edits, saved draft reload, verified-status gating and publishing recovery after reload, simulated publish and visitor render. No live content changed.');
  }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+

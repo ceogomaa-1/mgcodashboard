@@ -9,7 +9,7 @@ import { validateDocument } from "@/lib/website-editor/schema";
 import { commitFiles, getBranchHeadSha, toBase64 } from "@/lib/github/api";
 import { BUCKET, downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
 import { mediaTypeMatches, MAX_MEDIA_BYTES } from "@/lib/jarvis/guardrails";
-import { getDeploymentByCommitSha } from "@/lib/vercel/api";
+import { editorPublishStatus } from "@/lib/website-editor/publish-status";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -39,8 +39,18 @@ export async function GET(req: Request) {
     const sha = new URL(req.url).searchParams.get("deployment");
     if (sha) {
       if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid publish reference.");
-      const deployment = await getDeploymentByCommitSha(ctx.connection.vercel_project_id, sha, ctx.connection.vercel_team_id || undefined);
-      return NextResponse.json({ status: deployment?.state || "PENDING" });
+      const result = await editorPublishStatus(ctx.connection, sha);
+      if (result.status === "READY") {
+        const saved = await draft(ctx.clientId);
+        if (saved?.pendingHead === sha) await supabaseAdmin.storage.from(STATE_BUCKET).remove([`editor/${ctx.clientId}.json`]);
+      } else if (["ERROR", "CANCELED"].includes(result.status)) {
+        const saved = await draft(ctx.clientId);
+        if (saved?.pendingHead === sha) {
+          delete saved.pendingHead;
+          await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify(saved), { upsert: true, contentType: "application/json" });
+        }
+      }
+      return NextResponse.json(result);
     }
     const [current, saved] = await Promise.all([readEditor(ctx.connection), draft(ctx.clientId)]);
     const matching = saved?.repo === ctx.connection.github_repo && saved?.branch === ctx.connection.github_branch ? saved : null;
@@ -74,7 +84,7 @@ export async function POST(req: Request) {
     if (count) return NextResponse.json({ error: "Rue is currently editing your website. Your draft is safe; publish once Rue finishes." }, { status: 409 });
     const head = await getBranchHeadSha(ctx.connection.github_repo, ctx.connection.github_branch);
     if (head !== body.baseSha) return NextResponse.json({ error: "Your website changed since this draft started. Reload and review the latest version before publishing." }, { status: 409 });
-    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify(document, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
+    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify({ ...document, publishId: crypto.randomUUID() }, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
     let total = 0;
     for (const asset of assets) {
       if (!JSON.stringify(document).includes(asset.path)) continue;
@@ -84,8 +94,11 @@ export async function POST(req: Request) {
       if (size > MAX_MEDIA_BYTES || total > 40 * 1024 * 1024) throw new Error("Publish at most 40 MB of media at a time, with 25 MB per file.");
       files.push({ path: "public" + asset.path, contentBase64: media.contentBase64 });
     }
+    const snapshot = { document, assets, baseSha: body.baseSha, repo: ctx.connection.github_repo, branch: ctx.connection.github_branch, savedAt: new Date().toISOString() };
+    const backup = await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify(snapshot), { upsert: true, contentType: "application/json" });
+    if (backup.error) throw new Error("Could not protect your draft. Please retry publishing.");
     const result = await commitFiles(ctx.connection.github_repo, ctx.connection.github_branch, head, files, "Publish visual website edits from the client dashboard");
-    await supabaseAdmin.storage.from(STATE_BUCKET).remove([`editor/${ctx.clientId}.json`]);
-    return NextResponse.json({ published: true, head: result.commitSha, status: "BUILDING" });
+    const recovery = await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify({ ...snapshot, baseSha: result.commitSha, pendingHead: result.commitSha }), { upsert: true, contentType: "application/json" });
+    return NextResponse.json({ published: true, head: result.commitSha, status: "BUILDING", recoverySaved: !recovery.error });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Could not save website changes." }, { status: 400 }); }
 }
