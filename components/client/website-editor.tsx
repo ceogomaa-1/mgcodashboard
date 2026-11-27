@@ -11,7 +11,7 @@ type Selection = EditorPatch & { canEditText: boolean };
 type Asset = { storagePath: string; path: string; previewUrl: string };
 type WebsitePage = { path: string; label: string };
 type StaleIssue = { page: string; selector: string };
-type Setup = { pages?: WebsitePage[]; head: string; installed: boolean; websiteUrl: string; document: EditorDocument; draft?: { document: EditorDocument; baseSha: string; assets: Asset[]; pendingHead?: string } };
+type Setup = { pages?: WebsitePage[]; head: string; installed: boolean; websiteUrl: string; document: EditorDocument; draft?: { document: EditorDocument; baseSha: string; assets: Asset[]; pendingHead?: string; savedAt?: string } };
 const elementName = (tag: string) => ({ img: "Image", a: "Link", p: "Paragraph", div: "Container", span: "Text", h1: "Main heading", h2: "Heading", h3: "Heading", li: "List item" }[tag] || tag);
 const fieldClass = "w-full rounded-xl border border-white/10 bg-white/[.045] px-3 py-2.5 text-sm text-slate-100 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/10";
 const smallButton = "rounded-lg border border-white/10 p-2 text-slate-300 transition duration-150 hover:bg-white/10 hover:text-white active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-30";
@@ -51,6 +51,8 @@ export function WebsiteEditor() {
   const [staleIssues, setStaleIssues] = useState<StaleIssue[]>([]);
   const [publishStage, setPublishStage] = useState("BUILDING");
   const [publishSlow, setPublishSlow] = useState(false);
+  const [publishStarted, setPublishStarted] = useState(0);
+  const [publishElapsed, setPublishElapsed] = useState(0);
   const [blockKind, setBlockKind] = useState<EditorBlock["kind"]>("section");
   const [blockText, setBlockText] = useState("Something wonderful starts here.");
   const [blockUrl, setBlockUrl] = useState("");
@@ -73,11 +75,11 @@ export function WebsiteEditor() {
       try { storedPending = localStorage.getItem("editor-publish:" + data.websiteUrl); } catch {}
       const sameSnapshot = !data.draft || JSON.stringify(data.draft.document) === JSON.stringify(data.document);
       const publishing = data.draft?.pendingHead || (sameSnapshot && storedPending === data.head ? storedPending : null);
-      if (publishing && /^[a-f0-9]{40}$/.test(publishing)) setPending(publishing);
+      if (publishing && /^[a-f0-9]{40}$/.test(publishing)) { setPending(publishing); setPublishStarted(Date.parse(data.draft?.savedAt || "") || Date.now()); }
       if (data.draft) {
         setSaved(true);
         setSetup({ ...data, head: data.draft.baseSha }); setHistory([data.document]);
-        setNotice(publishing ? "Your publish is still in progress. We’ve picked up where you left off." : data.draft.baseSha !== data.head ? "Your saved draft is open, but the live website has changed. Review the latest website before publishing." : "Welcome back. Your saved draft is ready.");
+        setNotice(publishing ? "Your publish is still in progress. We’ve picked up where you left off." : data.draft.baseSha !== data.head ? "Your saved draft is open. We’ll combine it with compatible website updates when you publish." : "Welcome back. Your saved draft is ready.");
         for (const asset of data.draft.assets || []) request({ action: "media", storagePath: asset.storagePath }).then(updated => setAssets(previous => previous.map(a => a.path === updated.path ? updated : a))).catch(() => setError("An uploaded draft asset expired. Please upload it again."));
       }
     } catch (e) { setError(e instanceof Error ? e.message : "Could not open your website."); }
@@ -144,7 +146,12 @@ export function WebsiteEditor() {
     const timer = setInterval(poll, 5000); void poll();
     return () => { stopped = true; clearInterval(timer); clearTimeout(slowTimer); };
   }, [pending, origin, setup]);
-  function change(next: EditorDocument) { const previous = docRef.current; setHistory(h => [...h.slice(-49), previous]); setFuture([]); docRef.current = next; setDoc(next); setSaved(false); }
+  useEffect(() => {
+    if (!publishStarted || (!pending && busy !== "Publishing")) return;
+    const tick = () => setPublishElapsed(Math.max(0, Math.floor((Date.now() - publishStarted) / 1000)));
+    tick(); const timer = setInterval(tick, 1000); return () => clearInterval(timer);
+  }, [publishStarted, pending, busy]);
+  function change(next: EditorDocument) { setPublishStage("IDLE"); const previous = docRef.current; setHistory(h => [...h.slice(-49), previous]); setFuture([]); docRef.current = next; setDoc(next); setSaved(false); }
   function patch(fields: Partial<EditorPatch>, target = selected) {
     if (!target) return;
     const latest = docRef.current;
@@ -162,12 +169,13 @@ export function WebsiteEditor() {
   function undo() { if (!history.length) return; setFuture(f => [doc, ...f]); setDoc(history[history.length - 1]); setHistory(h => h.slice(0, -1)); setSaved(false); }
   function redo() { if (!future.length) return; setHistory(h => [...h, doc]); setDoc(future[0]); setFuture(f => f.slice(1)); setSaved(false); }
   async function save(publish = false) {
-    if (!setup || pending) return; setBusy(publish ? "Publishing" : "Saving draft"); setError("");
+    if (!setup || pending) return; if (publish) { setPublishStarted(Date.now()); setPublishElapsed(0); setPublishStage("PREPARING"); } setBusy(publish ? "Publishing" : "Saving draft"); setError("");
     try {
       const data = await request({ action: publish ? "publish" : "draft", document: doc, baseSha: setup.head, assets: assets.map(({ path, storagePath }) => ({ path, storagePath })) });
-      if (publish) { setSetup({ ...setup, head: data.head, document: doc }); setPublishStage("BUILDING"); setPending(data.head); setHistory([]); setFuture([]); setNotice("Changes saved. Your website is building…"); }
+      if (publish) { const publishedDocument = data.document || doc; setDoc(publishedDocument); docRef.current = publishedDocument; setSetup({ ...setup, head: data.head, document: publishedDocument }); setPublishStage("BUILDING"); setPending(data.head); setHistory([]); setFuture([]); setNotice("Changes saved. Your website is building…"); }
       else { setSaved(true); setNotice("Draft saved privately. Your live website is unchanged."); }
     } catch (e) {
+      if (publish) setPublishStage("ERROR");
       const problem = e as Error & { code?: string; issues?: StaleIssue[] };
       if (problem.code === "STALE_ELEMENTS" && Array.isArray(problem.issues)) { setStaleIssues(problem.issues); setTab("changes"); }
       setError(e instanceof Error ? e.message : "Could not save.");
@@ -219,7 +227,11 @@ export function WebsiteEditor() {
       <div className="flex items-center gap-2"><button aria-label="Undo" onClick={undo} disabled={!history.length || !!busy || !!pending} className={smallButton}><Undo2 size={17}/></button><button aria-label="Redo" onClick={redo} disabled={!future.length || !!busy || !!pending} className={smallButton}><Redo2 size={17}/></button><span className="mx-2 h-6 w-px bg-white/10"/><button onClick={() => save()} disabled={!dirty || !!busy || !!pending} className="flex items-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-medium disabled:opacity-40">{saved ? <Check size={15}/> : <Save size={15}/>} Save draft</button><button onClick={() => save(true)} disabled={!dirty || !ready || !!busy || !!pending || skipped > 0} className="flex items-center gap-2 rounded-xl bg-indigo-400 px-5 py-2.5 text-xs font-semibold text-[#101115] hover:bg-indigo-300 disabled:opacity-40">{pending || busy ? <Loader2 size={15} className="animate-spin"/> : <ArrowUpRight size={15}/>} {pending ? "Publishing…" : "Publish changes"}</button></div>
     </header>
     {(error || notice || busy) && <div role={error ? "alert" : "status"} className={`flex items-center justify-between gap-3 border-b px-6 py-3 text-xs ${error ? "border-rose-400/20 bg-rose-400/10 text-rose-200" : "border-indigo-400/10 bg-indigo-400/5 text-indigo-200"}`}><span>{error || busy || notice}</span><button aria-label="Dismiss message" onClick={() => { setError(""); setNotice(""); }}><X size={15}/></button></div>}
-    {pending && <section aria-label="Publishing progress" role="status" className="border-b border-sky-400/20 bg-sky-400/[.06] px-6 py-5"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-medium">{publishStage === "VERIFYING" ? "Checking your live website" : publishStage === "RECONNECTING" ? "Reconnecting to publishing status" : "Putting your changes online"}</p><p className="mt-1 text-xs text-slate-400">{publishSlow ? "This is taking longer than usual. Your draft is safe; we’re still checking. You can return to this page later." : "Usually 1–3 minutes. We’ll confirm once your public website serves the changes."}</p></div><div className="flex items-center gap-4 text-xs"><span className="flex items-center gap-2 text-emerald-300"><Check size={14}/> Saved</span><span className="flex items-center gap-2"><Loader2 size={14} className="animate-spin"/>{publishStage === "VERIFYING" ? "Verifying live site" : "Publishing"}</span><span className="text-slate-500">Live</span></div></div></section>}
+    {(pending || busy === "Publishing" || publishStage === "READY") && <section aria-label="Publishing progress" role="status" className="border-b border-sky-400/20 bg-sky-400/[.06] px-6 py-5">
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">{publishStage === "READY" ? "Your changes are live" : publishStage === "PREPARING" ? "Saving changes and preparing your images" : publishStage === "VERIFYING" ? "Checking your live website" : publishStage === "RECONNECTING" ? "Reconnecting to publishing status" : "Putting your changes online"}</p><p className="mt-1 text-xs text-slate-400">{publishStage === "READY" ? "Verified on your public website. Everyone can now see your changes." : publishSlow || publishElapsed > 180 ? "Taking longer than usual. Your draft is safe; we’re still checking." : "Usually 1–3 minutes. This bar shows completed stages, not an exact countdown."}</p></div><span className="text-xs tabular-nums text-slate-400">{Math.floor(publishElapsed / 60)}m {publishElapsed % 60}s elapsed</span></div>
+      <div role="progressbar" aria-label="Website publishing stages" aria-valuemin={0} aria-valuemax={4} aria-valuenow={publishStage === "READY" ? 4 : publishStage === "VERIFYING" ? 3 : pending ? 2 : 1} aria-valuetext={publishStage === "READY" ? "Live and verified" : publishStage === "VERIFYING" ? "Verifying the public website" : pending ? "Building the website" : "Saving changes"} className="mt-4 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-sky-300 transition-[width] duration-700 motion-reduce:transition-none" style={{width:publishStage === "READY" ? "100%" : publishStage === "VERIFYING" ? "75%" : pending ? "50%" : "25%"}}/></div>
+      <ol className="mt-2 grid grid-cols-4 text-[11px] text-slate-400"><li>Save & upload</li><li className="text-center">Build</li><li className="text-center">Verify live site</li><li className="text-right">Live</li></ol>
+    </section>}
     <div className="flex flex-1 flex-col xl:flex-row">
       <aside className="flex w-full flex-col border-b border-white/10 xl:w-72 xl:shrink-0 xl:border-b-0 xl:border-r">
         <div className="grid grid-cols-3 gap-1 border-b border-white/10 p-3">{([['design', MousePointer2, 'Design'], ['insert', Plus, 'Insert'], ['changes', Layers3, 'Changes']] as const).map(([id, Icon, label]) => <button key={id} onClick={() => setTab(id)} className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs ${tab === id ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-white'}`}><Icon size={13}/>{label}</button>)}</div>

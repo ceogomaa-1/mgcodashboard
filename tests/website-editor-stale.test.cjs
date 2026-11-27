@@ -32,7 +32,7 @@ test('a stale conflicting draft cannot commit or replace its saved snapshot', as
     '@/lib/website-editor/stale-guard': { staleDraftIssues:async()=>[{page:'/programs',selector:'body > h1:nth-of-type(1)'}] },
   })('app/api/client/website-editor/route.ts');
   const response = await route.POST(new Request('https://dashboard.example/api/client/website-editor', {
-    method:'POST', body:JSON.stringify({action:'publish',baseSha:oldHead,document:currentDocument,assets:[]}),
+    method:'POST', body:JSON.stringify({action:'publish',baseSha:oldHead,document:{version:1,patches:[{page:"/programs",selector:"body > h1:nth-of-type(1)",tag:"h1",originalText:"Before",text:"After"}]},assets:[]}),
   }));
   assert.equal(response.status,409);
   assert.equal((await response.json()).code,'STALE_ELEMENTS');
@@ -68,4 +68,19 @@ test('loading a saved draft bypasses a stale storage cache', async () => {
     if (oldUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = oldUrl;
     if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
   }
+});
+
+test('publish automatically merges a stale draft onto the latest repository head', async () => {
+ const oldHead='a'.repeat(40),head='b'.repeat(40);let committed;
+ const patch={page:'/',selector:'body > h1:nth-of-type(1)',tag:'h1',originalText:'Hello',text:'Base'};
+ const base={version:1,patches:[patch]},live={version:1,patches:[{...patch,alt:'New description'}]},edited={version:1,patches:[{...patch,text:'Jenn'}]};
+ const query={select(){return this},eq(){return this},in:async()=>({count:0}),maybeSingle:async()=>({data:{github_repo:'owner/site',github_branch:'main',website_url:'https://site.example',is_enabled:true}})};
+ const route=loader({
+  '@/lib/client-controls-server':{requireClientFeature:async()=>({ok:true,client:{id:'client'}})},
+  '@/lib/supabase/admin':{supabaseAdmin:{from:()=>query,storage:{from:()=>({upload:async()=>({error:null})})}}},
+  '@/lib/website-editor/stale-guard':{staleDraftIssues:async()=>[]},
+  '@/lib/github/api':{getBranchHeadSha:async()=>head,getTree:async()=>[],getFile:async(repo,path,ref)=>({contentBase64:Buffer.from(JSON.stringify(ref===oldHead?base:live)).toString('base64')}),fromBase64:s=>Buffer.from(s,'base64').toString(),toBase64:s=>Buffer.from(s).toString('base64'),commitFiles:async(repo,branch,parent,files)=>{assert.equal(parent,head);committed=JSON.parse(Buffer.from(files[0].contentBase64,'base64').toString());return {commitSha:'c'.repeat(40)}}},
+ })('app/api/client/website-editor/route.ts');
+ const r=await route.POST(new Request('https://dashboard.example/api/client/website-editor',{method:'POST',body:JSON.stringify({action:'publish',baseSha:oldHead,document:edited,assets:[]})}));
+ assert.equal(r.status,200);assert.equal(committed.patches[0].text,'Jenn');assert.equal(committed.patches[0].alt,'New description');assert.deepEqual((await r.json()).document.patches,committed.patches);
 });

@@ -16,6 +16,7 @@ async function setup(document={version:1,patches:[]},framed=false){
 }
 test('normal visitors see published edits with no editor controls; nested icons survive',async()=>{
  const {dom,w}=await setup({version:1,patches:[patch]});
+ await new Promise(r=>setTimeout(r,1600));
  assert.equal(w.document.querySelector('p').textContent,'Welcome★');
  assert.equal(w.document.querySelectorAll('[data-mgco-overlay]').length,0);
  assert.equal(w.document.querySelector('p span').textContent,'★');dom.window.close();

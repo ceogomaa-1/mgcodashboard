@@ -11,6 +11,7 @@ import { mediaTypeMatches, MAX_MEDIA_BYTES } from "@/lib/jarvis/guardrails";
 import { editorPublishStatus } from "@/lib/website-editor/publish-status";
 import { EMPTY_DOCUMENT } from "@/lib/website-editor/schema";
 import { staleDraftIssues } from "@/lib/website-editor/stale-guard";
+import { mergeEditorDocuments, changedEditorPatches } from "@/lib/website-editor/merge";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -62,7 +63,18 @@ export async function GET(req: Request) {
       return NextResponse.json(result);
     }
     const [current, saved] = await Promise.all([readEditor(ctx.connection), draft(ctx.clientId)]);
-    const matching = saved?.repo === ctx.connection.github_repo && saved?.branch === ctx.connection.github_branch ? saved : null;
+    let matching = saved?.repo === ctx.connection.github_repo && saved?.branch === ctx.connection.github_branch ? saved : null;
+    if (matching?.pendingHead) {
+      const status = await editorPublishStatus(ctx.connection, matching.pendingHead).catch(() => ({ status: "PENDING" }));
+      if (status.status === "READY") {
+        // Only clear a completed snapshot; a newer saved draft must survive.
+        const latest = await draft(ctx.clientId);
+        if (latest?.pendingHead === matching.pendingHead && JSON.stringify(latest.document) === JSON.stringify(matching.document)) {
+          await supabaseAdmin.storage.from(STATE_BUCKET).remove([`editor/${ctx.clientId}.json`]);
+          matching = null;
+        } else matching = latest;
+      }
+    }
     return NextResponse.json({ ...current, websiteUrl: ctx.connection.website_url, draft: matching });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load the editor." }, { status: 503 }); }
 }
@@ -78,7 +90,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ path, previewUrl: data.signedUrl, storagePath: body.storagePath });
     }
     if (!["draft", "publish"].includes(body.action)) throw new Error("Unknown editor action.");
-    const document = validateDocument(body.document);
+    let document = validateDocument(body.document);
     if (typeof body.baseSha !== "string" || !/^[a-f0-9]{40}$/.test(body.baseSha)) throw new Error("Reload the editor before publishing.");
     const assets: Asset[] = Array.isArray(body.assets) ? body.assets : [];
     if (assets.length > 20) throw new Error("Upload at most 20 media files per publish.");
@@ -99,8 +111,9 @@ export async function POST(req: Request) {
       ]);
       const baseDocument = baseFile ? validateDocument(JSON.parse(fromBase64(baseFile.contentBase64))) : EMPTY_DOCUMENT;
       const liveDocument = liveFile ? validateDocument(JSON.parse(fromBase64(liveFile.contentBase64))) : EMPTY_DOCUMENT;
-      if (JSON.stringify(baseDocument) !== JSON.stringify(liveDocument)) return NextResponse.json({ error: "Your saved draft is safe, but another website edit was published. Review those changes before publishing yours." }, { status: 409 });
-      const issues = await staleDraftIssues(ctx.connection.website_url, document);
+      document = mergeEditorDocuments(baseDocument, liveDocument, document);
+      const changed = changedEditorPatches(liveDocument, document);
+      const issues = changed.length ? await staleDraftIssues(ctx.connection.website_url, { version: 1, patches: changed }) : [];
       if (issues.length) {
         const pages = [...new Set(issues.map(issue => issue.page))];
         return NextResponse.json({
@@ -135,6 +148,6 @@ export async function POST(req: Request) {
     if (backup.error) throw new Error("Could not protect your draft. Please retry publishing.");
     const result = await commitFiles(ctx.connection.github_repo, ctx.connection.github_branch, head, files, "Publish visual website edits from the client dashboard");
     const recovery = await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify({ ...snapshot, baseSha: result.commitSha, pendingHead: result.commitSha }), { upsert: true, contentType: "application/json" });
-    return NextResponse.json({ published: true, head: result.commitSha, status: "BUILDING", recoverySaved: !recovery.error });
+    return NextResponse.json({ published: true, head: result.commitSha, document, status: "BUILDING", recoverySaved: !recovery.error });
   } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Could not save website changes." }, { status: 400 }); }
 }
