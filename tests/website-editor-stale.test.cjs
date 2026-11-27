@@ -1,0 +1,71 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loader = require('./load-ts.cjs');
+
+test('a source update rebases only when every saved edit still matches the public page', async () => {
+  const oldFetch = global.fetch;
+  const document = { version: 1, patches: [{ page: '/', selector: 'body > h1:nth-of-type(1)', tag: 'h1', originalText: 'Original', text: 'Updated' }] };
+  const { staleDraftIssues } = loader()('lib/website-editor/stale-guard.ts');
+  try {
+    global.fetch = async () => ({ ok: true, text: async () => '<html><body><h1>Original</h1></body></html>' });
+    assert.deepEqual(await staleDraftIssues('https://site.example/', document), []);
+    global.fetch = async () => ({ ok: true, text: async () => '<html><body><h1>Changed by new code</h1></body></html>' });
+    assert.equal((await staleDraftIssues('https://site.example/', document)).length, 1);
+  } finally { global.fetch = oldFetch; }
+});
+
+test('a stale conflicting draft cannot commit or replace its saved snapshot', async () => {
+  let commits = 0, uploads = 0;
+  const oldHead = 'a'.repeat(40), liveHead = 'b'.repeat(40);
+  const query = { select(){return this}, eq(){return this}, in:async()=>({count:0,error:null}), maybeSingle:async()=>({data:{github_repo:'owner/site',github_branch:'main',website_url:'https://site.example',is_enabled:true}}) };
+  const currentDocument = { version: 1, patches: [] };
+  const route = loader({
+    '@/lib/client-controls-server': { requireClientFeature:async()=>({ok:true,client:{id:'client'}}) },
+    '@/lib/supabase/admin': { supabaseAdmin:{ from:()=>query, storage:{ from:()=>({ upload:async()=>{uploads++;return {error:null}} }) } } },
+    '@/lib/github/api': {
+      getBranchHeadSha:async()=>liveHead,
+      getFile:async()=>({contentBase64:Buffer.from(JSON.stringify(currentDocument)).toString('base64')}),
+      fromBase64:s=>Buffer.from(s,'base64').toString(),
+      toBase64:s=>Buffer.from(s).toString('base64'),
+      commitFiles:async()=>{commits++;return {commitSha:'c'.repeat(40)}},
+    },
+    '@/lib/website-editor/stale-guard': { staleDraftIssues:async()=>[{page:'/programs',selector:'body > h1:nth-of-type(1)'}] },
+  })('app/api/client/website-editor/route.ts');
+  const response = await route.POST(new Request('https://dashboard.example/api/client/website-editor', {
+    method:'POST', body:JSON.stringify({action:'publish',baseSha:oldHead,document:currentDocument,assets:[]}),
+  }));
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).code,'STALE_ELEMENTS');
+  assert.equal(commits,0);
+  assert.equal(uploads,0);
+});
+
+test('loading a saved draft bypasses a stale storage cache', async () => {
+  const oldFetch = global.fetch;
+  const oldUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const oldKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://storage.example';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+  const query = { select(){return this}, eq(){return this}, maybeSingle:async()=>({data:{github_repo:'owner/site',github_branch:'main',website_url:'https://site.example',is_enabled:true}}) };
+  const draft = { baseSha:'a'.repeat(40), repo:'owner/site', branch:'main', document:{version:1,patches:[]}, assets:[] };
+  global.fetch = async (url, options) => {
+    assert.match(String(url), /storage\/v1\/object\/authenticated\/rue-worker-state\/editor\/client\.json\?version=/);
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.headers.Authorization, 'Bearer test-service-key');
+    return { ok:true, status:200, json:async()=>draft };
+  };
+  try {
+    const route = loader({
+      '@/lib/client-controls-server': { requireClientFeature:async()=>({ok:true,client:{id:'client'}}) },
+      '@/lib/supabase/admin': { supabaseAdmin:{ from:()=>query } },
+      '@/lib/website-editor/server': { readEditor:async()=>({head:'b'.repeat(40),installed:true,document:{version:1,patches:[]},pages:[]}) },
+    })('app/api/client/website-editor/route.ts');
+    const response = await route.GET(new Request('https://dashboard.example/api/client/website-editor'));
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).draft.baseSha,draft.baseSha);
+  } finally {
+    global.fetch = oldFetch;
+    if (oldUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = oldUrl;
+    if (oldKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = oldKey;
+  }
+});

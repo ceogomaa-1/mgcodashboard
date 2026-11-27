@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
-import { isMissingStorageObject } from "@/lib/storage-errors";
 import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { safeWebsiteUrl } from "@/lib/website-url";
 import { readEditor, installEditor, CONTENT_PATH, type EditorConnection } from "@/lib/website-editor/server";
 import { EDITOR_BRIDGE } from "@/lib/website-editor/bridge";
 import { validateDocument } from "@/lib/website-editor/schema";
-import { commitFiles, getBranchHeadSha, toBase64 } from "@/lib/github/api";
+import { commitFiles, fromBase64, getBranchHeadSha, getFile, toBase64 } from "@/lib/github/api";
 import { BUCKET, downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
 import { mediaTypeMatches, MAX_MEDIA_BYTES } from "@/lib/jarvis/guardrails";
 import { editorPublishStatus } from "@/lib/website-editor/publish-status";
+import { EMPTY_DOCUMENT } from "@/lib/website-editor/schema";
+import { staleDraftIssues } from "@/lib/website-editor/stale-guard";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -29,9 +30,17 @@ function assetPath(clientId: string, storagePath: string) {
   return "/mgco-media/" + storagePath.slice(prefix.length);
 }
 async function draft(clientId: string) {
-  const { data, error } = await supabaseAdmin.storage.from(STATE_BUCKET).download(`editor/${clientId}.json`);
-  if (error && !(await isMissingStorageObject(error))) throw new Error("Your saved draft is temporarily unavailable.");
-  return data ? JSON.parse(await data.text()) : null;
+  // The private Storage download endpoint can serve an older CDN copy for an
+  // upserted path. A unique query keeps the editor's just-saved draft current.
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("Your saved draft is temporarily unavailable.");
+  const response = await fetch(`${url}/storage/v1/object/authenticated/${STATE_BUCKET}/editor/${clientId}.json?version=${crypto.randomUUID()}`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Your saved draft is temporarily unavailable.");
+  return response.json();
 }
 export async function GET(req: Request) {
   const ctx = await context(); if (ctx.response) return ctx.response;
@@ -83,7 +92,23 @@ export async function POST(req: Request) {
     if (activeError) throw new Error("Could not verify whether Rue is editing this website.");
     if (count) return NextResponse.json({ error: "Rue is currently editing your website. Your draft is safe; publish once Rue finishes." }, { status: 409 });
     const head = await getBranchHeadSha(ctx.connection.github_repo, ctx.connection.github_branch);
-    if (head !== body.baseSha) return NextResponse.json({ error: "Your website changed since this draft started. Reload and review the latest version before publishing." }, { status: 409 });
+    if (head !== body.baseSha) {
+      const [baseFile, liveFile] = await Promise.all([
+        getFile(ctx.connection.github_repo, CONTENT_PATH, body.baseSha),
+        getFile(ctx.connection.github_repo, CONTENT_PATH, head),
+      ]);
+      const baseDocument = baseFile ? validateDocument(JSON.parse(fromBase64(baseFile.contentBase64))) : EMPTY_DOCUMENT;
+      const liveDocument = liveFile ? validateDocument(JSON.parse(fromBase64(liveFile.contentBase64))) : EMPTY_DOCUMENT;
+      if (JSON.stringify(baseDocument) !== JSON.stringify(liveDocument)) return NextResponse.json({ error: "Your saved draft is safe, but another website edit was published. Review those changes before publishing yours." }, { status: 409 });
+      const issues = await staleDraftIssues(ctx.connection.website_url, document);
+      if (issues.length) {
+        const pages = [...new Set(issues.map(issue => issue.page))];
+        return NextResponse.json({
+          error: `${issues.length} saved changes no longer match the updated website (${pages.join(", ")}). Your draft is safe. Review and reapply those elements before publishing.`,
+          code: "STALE_ELEMENTS", pages, count: issues.length, issues,
+        }, { status: 409 });
+      }
+    }
     const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify({ ...document, publishId: crypto.randomUUID() }, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
     let total = 0;
     for (const asset of assets) {
@@ -94,7 +119,7 @@ export async function POST(req: Request) {
       if (size > MAX_MEDIA_BYTES || total > 40 * 1024 * 1024) throw new Error("Publish at most 40 MB of media at a time, with 25 MB per file.");
       files.push({ path: "public" + asset.path, contentBase64: media.contentBase64 });
     }
-    const snapshot = { document, assets, baseSha: body.baseSha, repo: ctx.connection.github_repo, branch: ctx.connection.github_branch, savedAt: new Date().toISOString() };
+    const snapshot = { document, assets, baseSha: head, repo: ctx.connection.github_repo, branch: ctx.connection.github_branch, savedAt: new Date().toISOString() };
     const backup = await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify(snapshot), { upsert: true, contentType: "application/json" });
     if (backup.error) throw new Error("Could not protect your draft. Please retry publishing.");
     const result = await commitFiles(ctx.connection.github_repo, ctx.connection.github_branch, head, files, "Publish visual website edits from the client dashboard");
