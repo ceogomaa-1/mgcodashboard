@@ -84,3 +84,15 @@ test('publish automatically merges a stale draft onto the latest repository head
  const r=await route.POST(new Request('https://dashboard.example/api/client/website-editor',{method:'POST',body:JSON.stringify({action:'publish',baseSha:oldHead,document:edited,assets:[]})}));
  assert.equal(r.status,200);assert.equal(committed.patches[0].text,'Jenn');assert.equal(committed.patches[0].alt,'New description');assert.deepEqual((await r.json()).document.patches,committed.patches);
 });
+
+test('storage HTTP 400 with NoSuchKey means no draft, not a broken editor', async () => {
+ const oldFetch=global.fetch,oldUrl=process.env.NEXT_PUBLIC_SUPABASE_URL,oldKey=process.env.SUPABASE_SERVICE_ROLE_KEY;
+ process.env.NEXT_PUBLIC_SUPABASE_URL='https://storage.example';process.env.SUPABASE_SERVICE_ROLE_KEY='test';
+ const query={select(){return this},eq(){return this},maybeSingle:async()=>({data:{github_repo:'owner/site',github_branch:'main',website_url:'https://site.example',is_enabled:true}})};
+ global.fetch=async()=>new Response(JSON.stringify({statusCode:'404',message:'Object not found',code:'NoSuchKey'}),{status:400,headers:{'Content-Type':'application/json'}});
+ try {
+  const route=loader({'@/lib/client-controls-server':{requireClientFeature:async()=>({ok:true,client:{id:'client'}})},'@/lib/supabase/admin':{supabaseAdmin:{from:()=>query}},'@/lib/website-editor/server':{readEditor:async()=>({head:'b'.repeat(40),installed:true,document:{version:1,patches:[]},pages:[]})}})('app/api/client/website-editor/route.ts');
+  const r=await route.GET(new Request('https://dashboard.example/api/client/website-editor'));assert.equal(r.status,200);assert.equal((await r.json()).draft,null);
+  global.fetch=async()=>new Response(JSON.stringify({message:'Access denied'}),{status:403});assert.equal((await route.GET(new Request('https://dashboard.example/api/client/website-editor'))).status,503);
+ } finally {global.fetch=oldFetch;if(oldUrl===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=oldUrl;if(oldKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=oldKey;}
+});

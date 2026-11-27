@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isMissingStorageObject } from "@/lib/storage-errors";
 import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { safeWebsiteUrl } from "@/lib/website-url";
@@ -40,6 +41,7 @@ async function draft(clientId: string) {
     headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store",
   });
   if (response.status === 404) return null;
+  if (!response.ok && await isMissingStorageObject({ originalError: response })) return null;
   if (!response.ok) throw new Error("Your saved draft is temporarily unavailable.");
   return response.json();
 }
