@@ -5,7 +5,7 @@ import { safeWebsiteUrl } from "@/lib/website-url";
 import { readEditor, installEditor, CONTENT_PATH, type EditorConnection } from "@/lib/website-editor/server";
 import { EDITOR_BRIDGE } from "@/lib/website-editor/bridge";
 import { validateDocument } from "@/lib/website-editor/schema";
-import { commitFiles, fromBase64, getBranchHeadSha, getFile, toBase64 } from "@/lib/github/api";
+import { commitFiles, fromBase64, getBranchHeadSha, getFile, getTree, toBase64 } from "@/lib/github/api";
 import { BUCKET, downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
 import { mediaTypeMatches, MAX_MEDIA_BYTES } from "@/lib/jarvis/guardrails";
 import { editorPublishStatus } from "@/lib/website-editor/publish-status";
@@ -110,15 +110,26 @@ export async function POST(req: Request) {
       }
     }
     const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify({ ...document, publishId: crypto.randomUUID() }, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
-    let total = 0;
-    for (const asset of assets) {
-      if (!JSON.stringify(document).includes(asset.path)) continue;
-      const media = await downloadJarvisAttachmentBase64(asset.storagePath);
-      if (!media || !mediaTypeMatches(asset.path, media.mimeType)) throw new Error("An uploaded photo or video is unavailable or has an unsupported type.");
-      const size = Buffer.from(media.contentBase64, "base64").length; total += size;
-      if (size > MAX_MEDIA_BYTES || total > 40 * 1024 * 1024) throw new Error("Publish at most 40 MB of media at a time, with 25 MB per file.");
-      files.push({ path: "public" + asset.path, contentBase64: media.contentBase64 });
+    const referencedAssets = assets.filter(asset => JSON.stringify(document).includes(asset.path));
+    // Uploaded paths are unique per asset. Keep media already committed in the
+    // site repo; a text-only publish should not download and re-upload it all.
+    const existingPaths = new Set((await getTree(ctx.connection.github_repo, head)).map(entry => entry.path));
+    const usedAssets = referencedAssets.filter(asset => !existingPaths.has("public" + asset.path));
+    const mediaFiles = new Array<{ path: string; contentBase64: string; size: number }>(usedAssets.length);
+    let nextAsset = 0;
+    async function mediaWorker() {
+      while (nextAsset < usedAssets.length) {
+        const index = nextAsset++;
+        const asset = usedAssets[index];
+        const media = await downloadJarvisAttachmentBase64(asset.storagePath);
+        if (!media || !mediaTypeMatches(asset.path, media.mimeType)) throw new Error("An uploaded photo or video is unavailable or has an unsupported type.");
+        mediaFiles[index] = { path: "public" + asset.path, contentBase64: media.contentBase64, size: Buffer.from(media.contentBase64, "base64").length };
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(3, usedAssets.length) }, mediaWorker));
+    if (mediaFiles.some(file => file.size > MAX_MEDIA_BYTES) || mediaFiles.reduce((total, file) => total + file.size, 0) > 40 * 1024 * 1024)
+      throw new Error("Publish at most 40 MB of media at a time, with 25 MB per file.");
+    files.push(...mediaFiles.map(({ path, contentBase64 }) => ({ path, contentBase64 })));
     const snapshot = { document, assets, baseSha: head, repo: ctx.connection.github_repo, branch: ctx.connection.github_branch, savedAt: new Date().toISOString() };
     const backup = await supabaseAdmin.storage.from(STATE_BUCKET).upload(`editor/${ctx.clientId}.json`, JSON.stringify(snapshot), { upsert: true, contentType: "application/json" });
     if (backup.error) throw new Error("Could not protect your draft. Please retry publishing.");

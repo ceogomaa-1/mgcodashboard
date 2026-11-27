@@ -2,6 +2,7 @@
 // Thin wrapper around the GitHub REST API, scoped to a single org-level token.
 // Used by the Jarvis coding agent to read/write files in client website repos
 // without cloning a repo to disk (works fine inside a serverless function).
+import { createHash } from "node:crypto";
 
 const GITHUB_API_BASE = "https://api.github.com";
 
@@ -163,11 +164,25 @@ export async function commitFiles(repo: string, branch: string, baseSha: string,
     return json;
   }
   const base = await request(`/git/commits/${baseSha}`);
-  const tree = [];
-  for (const file of files) {
-    const blob = file.contentBase64 === null ? null : await request("/git/blobs", "POST", { content: file.contentBase64, encoding: "base64" });
-    tree.push({ path: file.path, mode: "100644", type: "blob", sha: blob?.sha || null });
+  const distinct = new Map<string, string>();
+  const keys = files.map(file => {
+    if (file.contentBase64 === null) return null;
+    const key = createHash("sha256").update(file.contentBase64).digest("hex");
+    if (!distinct.has(key)) distinct.set(key, file.contentBase64);
+    return key;
+  });
+  const jobs = [...distinct];
+  const blobs = new Map<string, string>();
+  let next = 0;
+  async function uploadWorker() {
+    while (next < jobs.length) {
+      const [key, content] = jobs[next++];
+      const blob = await request("/git/blobs", "POST", { content, encoding: "base64" });
+      blobs.set(key, blob.sha);
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, uploadWorker));
+  const tree = files.map((file, index) => ({ path: file.path, mode: "100644", type: "blob", sha: keys[index] ? blobs.get(keys[index]) : null }));
   const nextTree = await request("/git/trees", "POST", { base_tree: base.tree.sha, tree });
   const commit = await request("/git/commits", "POST", { message, tree: nextTree.sha, parents: [baseSha] });
   await request(`/git/refs/heads/${encodeURIComponent(branch)}`, "PATCH", { sha: commit.sha, force: false });

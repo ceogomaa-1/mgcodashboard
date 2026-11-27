@@ -154,5 +154,8 @@ export const EDITOR_BRIDGE = String.raw`(() => {
     fetch('/mgco-content.json',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(data => { if (data?.version === 1 && !editing) { documentState = data; apply(false); } }).catch(() => {});
     observe();
   }
-  if (document.readyState === 'complete') start(); else addEventListener('load',start,{once:true});
+  // Next can hydrate after window load. Editing the server HTML earlier makes
+  // React discard the customized nodes and can trigger a hydration error.
+  if (document.readyState === 'complete') setTimeout(start,1500);
+  else addEventListener('load',()=>setTimeout(start,1500),{once:true});
 })();`;

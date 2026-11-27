@@ -32,7 +32,7 @@ test('publish protects the draft before committing and retains recovery state un
  const route=loader({
   '@/lib/client-controls-server':{requireClientFeature:async()=>({ok:true,client:{id:'client'}})},
   '@/lib/supabase/admin':{supabaseAdmin:{from:()=>query,storage:{from:()=>({upload:async(path,body)=>{events.push(JSON.parse(body));return {error:backupFailure?new Error('offline'):null}},remove:async()=>{throw Error('Must keep draft until verified')}})}}},
-  '@/lib/github/api':{getBranchHeadSha:async()=>sha,toBase64:s=>Buffer.from(s).toString('base64'),commitFiles:async(repo,branch,head,files)=>{events.push('commit');assert.equal(head,sha);const content=JSON.parse(Buffer.from(files[0].contentBase64,'base64').toString());assert(content.publishId);return {commitSha:newSha}}},
+  '@/lib/github/api':{getBranchHeadSha:async()=>sha,getTree:async()=>[],toBase64:s=>Buffer.from(s).toString('base64'),commitFiles:async(repo,branch,head,files)=>{events.push('commit');assert.equal(head,sha);const content=JSON.parse(Buffer.from(files[0].contentBase64,'base64').toString());assert(content.publishId);return {commitSha:newSha}}},
  })('app/api/client/website-editor/route.ts');
  const req=()=>new Request('https://www.mgcodashboard.com/api/client/website-editor',{method:'POST',body:JSON.stringify({action:'publish',baseSha:sha,document:{version:1,patches:[]},assets:[]})});
  assert.equal((await route.POST(req())).status,200);
