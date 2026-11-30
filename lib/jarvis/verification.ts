@@ -11,35 +11,31 @@ const BUCKET = "rue-verification";
 export class VerificationPageError extends Error {
   constructor(public path: string, public status: number) { super(`Website page ${path} returned HTTP ${status} during browser verification.`); }
 }
-async function screenshotPage(page: Page, viewport: {width:number;height:number}, height: number) {
+export async function screenshotPage(page: Page, viewport: {width:number;height:number}, height: number) {
   const imageHeight = Math.max(viewport.height, Math.min(height, 12000));
   const session = await page.context().newCDPSession(page);
-  let timer:ReturnType<typeof setTimeout>|undefined;
+  const tiles: {input:Buffer;top:number;left:number}[] = [];
   try {
-    const shot = await Promise.race([
-      session.send("Page.captureScreenshot", {format:"jpeg",quality:65,clip:{x:0,y:0,width:viewport.width,height:imageHeight,scale:1},captureBeyondViewport:true}),
-      new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Direct screenshot timed out.")),20000);}),
-    ]);
-    return Buffer.from(shot.data,"base64");
-  } catch (error) {
-    console.warn("Rue direct screenshot fallback",error instanceof Error ? error.message : error);
-  } finally {
-    if(timer)clearTimeout(timer);
-    void session.detach().catch(()=>undefined);
-  }
-  try {
-    return await page.screenshot({ fullPage: true, type: "jpeg", quality: 65, animations: "allow", timeout: 25000 });
-  } catch (error) {
-    console.warn("Rue full-page screenshot fallback", error instanceof Error ? error.message : error);
-    const tiles: {input:Buffer;top:number;left:number}[] = [];
+    // Capture one viewport at a time. A giant animated-page raster can stall
+    // serverless Chromium; CDP also avoids Playwright's font-readiness wait.
     for (let y = 0; y < imageHeight; y += viewport.height) {
-      await page.evaluate(scrollY => window.scrollTo(0, scrollY), y);
-      const top = await page.evaluate(() => window.scrollY);
-      const input = await page.screenshot({ type: "jpeg", quality: 65, animations: "allow", timeout: 20000 });
-      tiles.push({ input, top, left: 0 });
+      await page.evaluate(scrollY => { document.documentElement.style.scrollBehavior="auto"; window.scrollTo({top:scrollY,behavior:"instant"}); }, y);
+      await page.waitForTimeout(100);
+      const top = Math.round(await page.evaluate(() => window.scrollY));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const shot = await Promise.race([
+          session.send("Page.captureScreenshot", {format:"jpeg",quality:60,captureBeyondViewport:false}),
+          new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error("Viewport screenshot timed out.")),12000);}),
+        ]);
+        const remaining=Math.min(viewport.height,imageHeight-top);
+        if(remaining>0) tiles.push({input:await sharp(Buffer.from(shot.data,"base64")).resize({width:viewport.width,height:viewport.height,fit:"fill"}).extract({left:0,top:0,width:viewport.width,height:remaining}).toBuffer(),top,left:0});
+      } finally { if(timer)clearTimeout(timer); }
     }
-    return sharp({create:{width:viewport.width,height:imageHeight,channels:3,background:"#fff"}})
-      .composite(tiles).jpeg({quality:65}).toBuffer();
+    return await sharp({create:{width:viewport.width,height:imageHeight,channels:3,background:"#fff"}}).composite(tiles).jpeg({quality:65}).toBuffer();
+  } finally {
+    void session.detach().catch(()=>undefined);
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"})).catch(()=>undefined);
   }
 }
 export function verifiedPaths(paths: string[] = [], files: string[] = []) {
