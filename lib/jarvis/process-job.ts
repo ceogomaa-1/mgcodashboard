@@ -9,6 +9,7 @@ import { websiteDeployment, websiteProject, ensureWebsiteDeployment, ensurePrevi
 import { createPreviewBranch, getBranchHeadSha, publishVerifiedCommit, restoreWebsiteTree } from "@/lib/github/api";
 import { downloadJarvisAttachmentBase64 } from "./storage";
 import { capturePage, assessEvidence, verifiedPaths, VerificationPageError } from "./verification";
+import { rebasePreview } from "./rebase";
 
 type Connection = { github_repo: string; github_branch: string; vercel_project_id: string; vercel_team_id: string|null; is_enabled: boolean; notes?: string|null; website_url?:string|null };
 const HELP = "Your update needs our team's attention. Your request and progress are saved.";
@@ -152,6 +153,14 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         verification:{sha:p.result!.lastCommitSha,deploymentId:p.deployment!.id,checkedAt:new Date().toISOString(),paths:p.paths,viewports:["mobile","desktop"],checked:assessment.checked,evidence:p.evidence?.map(e=>e.screenshot)}}); return;
     }
     if (p.phase === "publish") {
+      const latest = await getBranchHeadSha(connection.github_repo, connection.github_branch);
+      if (latest !== p.baseSha && latest !== p.result!.lastCommitSha) {
+        const branch = `rue/${jobId}-sync-${randomUUID().slice(0,8)}`;
+        const rebased = await rebasePreview(connection.github_repo,p.baseSha,p.result!.lastCommitSha,latest,branch);
+        p.baseSha=latest; p.branch=branch; p.result={...p.result!,lastCommitSha:rebased.commitSha,lastCommitUrl:rebased.commitUrl};
+        p.phase="preview_build"; p.evidence=[]; p.deployment=undefined; state.agent=undefined;
+        await persist(); return;
+      }
       await publishVerifiedCommit(connection.github_repo,connection.github_branch,p.baseSha,p.result!.lastCommitSha);
       p.phase="live_build";
       await mark({commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl});
