@@ -2,8 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const loader = require('./load-ts.cjs');
 
-test('large media checkpoints round-trip without embedding all media in the state object',async()=>{
+test('large media checkpoints round-trip without embedding all media in the state object',async(t)=>{
  const objects=new Map();let uploads=0;
+ const previousUrl=process.env.NEXT_PUBLIC_SUPABASE_URL,previousKey=process.env.SUPABASE_SERVICE_ROLE_KEY;
+ process.env.NEXT_PUBLIC_SUPABASE_URL='https://storage.example';process.env.SUPABASE_SERVICE_ROLE_KEY='test';
+ t.after(()=>{if(previousUrl===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=previousUrl;if(previousKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=previousKey;});
+ t.mock.method(global,'fetch',async(url,options)=>{assert(new URL(url).searchParams.has('version'));assert.equal(options.cache,'no-store');return new Response(objects.get('job.json'));});
  const db={storage:{from:()=>({upload:async(key,value)=>{objects.set(key,value);uploads++;return {error:null}},download:async key=>({data:{text:async()=>objects.get(key)},error:null})})}};
  const overrides={'@/lib/supabase/admin':{supabaseAdmin:db}};
  const api=loader(overrides)('lib/jarvis/checkpoint.ts');

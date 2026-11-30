@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { AgentPermanentError, AgentRetryableError } from "./retry";
-import { loadWorkerState, saveWorkerState, type WorkerState } from "./checkpoint";
+import { dispatchJarvisJob, loadWorkerState, saveWorkerState, type WorkerState } from "./checkpoint";
 import { readDashboardSettings } from "@/lib/client-controls-server";
 import { featureAllowed } from "@/lib/client-controls";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { runCodingAgent, AgentCannotCompleteError, AgentGuardrailError, type AgentAttachment } from "./agent";
-import { websiteDeployment, websiteProject, ensureWebsiteDeployment, ensurePreviewAccess, VercelAccessError } from "@/lib/vercel/api";
+import { websiteDeployment, websiteProject, ensureWebsiteDeployment, ensurePreviewAccess, previewEnvironmentIssues, VercelAccessError } from "@/lib/vercel/api";
 import { createPreviewBranch, getBranchHeadSha, publishVerifiedCommit, restoreWebsiteTree } from "@/lib/github/api";
 import { downloadJarvisAttachmentBase64 } from "./storage";
-import { capturePage, assessEvidence, verifiedPaths } from "./verification";
+import { capturePage, assessEvidence, verifiedPaths, VerificationPageError } from "./verification";
 
 type Connection = { github_repo: string; github_branch: string; vercel_project_id: string; vercel_team_id: string|null; is_enabled: boolean; notes?: string|null; website_url?:string|null };
 const HELP = "Your update needs our team's attention. Your request and progress are saved.";
+class PreviewConfigurationError extends Error {}
 
 /** One leased, checkpointed phase per invocation. The scheduler also recovers dead workers. */
 export async function processJarvisJob(jobId: string): Promise<void> {
@@ -26,8 +27,12 @@ export async function processJarvisJob(jobId: string): Promise<void> {
   let state: WorkerState = { retries: 0 };
   let connection: Connection | null = null;
   const persist = async (delay = 0) => {
+    if (!delay) state.retries = 0;
     await saveWorkerState(jobId, state);
     await mark({ phase: state.pipeline?.phase || "editing", next_attempt_at: new Date(Date.now()+delay).toISOString(), lease_until: null, lease_token: null });
+    // Continue ready phases immediately. The scheduler remains the fallback if
+    // dispatch fails or the phase deliberately waits for a deployment/provider.
+    if (!delay) await dispatchJarvisJob(jobId).catch(error => console.warn("Rue continuation deferred", jobId, error instanceof Error ? error.message : "Dispatch unavailable"));
   };
   const finish = async (patch: Record<string, unknown>) => {
     await saveWorkerState(jobId,state);
@@ -47,6 +52,8 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     const project = await websiteProject(connection.vercel_project_id, team);
     if (project.repo !== connection.github_repo || project.productionBranch !== connection.github_branch) throw new AgentGuardrailError("Assigned repository and production branch do not match the hosting project.");
     if (!state.pipeline) {
+      const missing = await previewEnvironmentIssues(connection.vercel_project_id, `rue/${jobId}`, team);
+      if (missing.length) throw new PreviewConfigurationError(`Preview settings missing: ${missing.join(", ")}`);
       await ensurePreviewAccess(connection.vercel_project_id,team);
       state.pipeline = { branch:`rue/${jobId}`,baseSha:await getBranchHeadSha(connection.github_repo,connection.github_branch),phase:"editing",attempts:0,started:Date.now() };
       await saveWorkerState(jobId,state);
@@ -108,7 +115,18 @@ export async function processJarvisJob(jobId: string): Promise<void> {
       if (live && project.productionId !== p.deployment?.id) throw new AgentGuardrailError("The live deployment changed during verification.");
       const path = p.paths!.find(path => !p.evidence?.some(e=>e.path===path && e.viewport==="desktop"));
       if (path) {
-        const evidence = await capturePage({url:live?p.liveUrl!:p.deployment!.url,path,jobId,stage:`${live?"live":"preview"}-${p.attempts}`,bypass:live?undefined:project.bypass});
+        let evidence;
+        try {
+          evidence = await capturePage({url:live?p.liveUrl!:p.deployment!.url,path,jobId,stage:`${live?"live":"preview"}-${p.attempts}`,bypass:live?undefined:project.bypass});
+        } catch (error) {
+          if (!live && error instanceof VerificationPageError) {
+            const missing = await previewEnvironmentIssues(connection.vercel_project_id, p.branch, team);
+            if (missing.length) throw new PreviewConfigurationError(`Preview settings missing: ${missing.join(", ")}`);
+            if ([401,403].includes(error.status)) throw new PreviewConfigurationError(error.message);
+            if (![408,429,502,503,504].includes(error.status)) { await repair(error.message + " Inspect the affected page and its imports for runtime errors; do not remove existing functionality."); return; }
+          }
+          throw error;
+        }
         p.evidence = [...(p.evidence||[]),...evidence];
       }
       if (p.paths!.every(path=>p.evidence?.some(e=>e.path===path && e.viewport==="desktop"))) p.phase = live?"live_assess":"preview_assess";
@@ -144,14 +162,18 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     const detail = error instanceof Error ? error.message : "Unknown worker failure";
     console.error("Rue job needs recovery",jobId,detail);
     await mark({internal_error:detail.slice(0,20000)});
-    if (connection && p?.result && ["publish","live_build","live_check","live_assess"].includes(p.phase)) {
+    const confirmedFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VerificationPageError;
+    if (connection && p?.result && (confirmedFailure || state.retries >= 4) && ["publish","live_build","live_check","live_assess"].includes(p.phase)) {
       const head = await getBranchHeadSha(connection.github_repo,connection.github_branch);
       if (head === p.result.lastCommitSha) {
         p.rollbackSha = await restoreWebsiteTree(connection.github_repo,connection.github_branch,p.result.lastCommitSha,p.baseSha,jobId);
         p.phase="rollback_build"; await persist(); return;
       }
     }
-    if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof AgentPermanentError || error instanceof VercelAccessError) && state.retries < 20) {
+    if (error instanceof PreviewConfigurationError) {
+      await finish({status:"failed",error_message:"Rue’s preview connection needs a configuration fix from our team. Your request is saved; your live website has not been changed.",phase:"configuration"}); return;
+    }
+    if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof AgentPermanentError || error instanceof VercelAccessError) && state.retries < 4) {
       state.retries++;
       await persist(Math.min(120_000,error instanceof AgentRetryableError ? error.retryAfterMs : 3000*2**Math.min(state.retries,6))); return;
     }

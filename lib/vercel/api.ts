@@ -102,6 +102,16 @@ export async function ensurePreviewAccess(projectId:string,teamId?:string) {
   if(!res.ok)throw new Error("Private preview verification access could not be configured.");
 }
 
+/** Check required site data settings before spending time editing a preview. */
+export async function previewEnvironmentIssues(projectId: string, branch: string, teamId?: string) {
+  const query = new URLSearchParams({ decrypt: "false" });
+  if (teamId) query.set("teamId", teamId);
+  const result = await vercelJson(`/v10/projects/${encodeURIComponent(projectId)}/env?${query}`);
+  const envs = (result.envs || []) as {key:string;target?:string[];gitBranch?:string|null}[];
+  const required = envs.filter(e => e.target?.includes("production") && /^(NEXT_PUBLIC_|SUPABASE_(SECRET_KEY|SERVICE_ROLE_KEY)$|DATABASE_URL$)/.test(e.key));
+  return required.filter(e => !envs.some(p => p.key === e.key && p.target?.includes("preview") && (!p.gitBranch || p.gitBranch === branch))).map(e => e.key);
+}
+
 /** Used when the Git integration did not enqueue a build. Never changes project settings. */
 export async function ensureWebsiteDeployment(projectId:string,sha:string,branch:string,production:boolean,teamId?:string):Promise<VercelDeployment> {
   const query=teamId?`?teamId=${encodeURIComponent(teamId)}`:"";

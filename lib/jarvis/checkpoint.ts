@@ -13,13 +13,16 @@ export type WorkerState = { agent?: AgentCheckpoint; retries: number; nextAttemp
   deployment?: {id:string;url:string;state:string}; liveUrl?: string; rollbackSha?: string; started: number;
 } };
 export async function loadWorkerState(id: string): Promise<WorkerState> {
-  const { data, error } = await supabaseAdmin.storage.from(BUCKET).download(`${id}.json`);
-  if (error) {
-    // Storage uses 400 for missing objects; do not silently discard a checkpoint on outages.
-    if (await isMissingStorageObject(error)) return { retries: 0 };
+  const root = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!root || !key) throw new Error("Saved editing progress is not configured.");
+  const response = await fetch(`${root}/storage/v1/object/authenticated/${BUCKET}/${encodeURIComponent(id)}.json?version=${crypto.randomUUID()}`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    if (response.status === 404 || await isMissingStorageObject({ originalError: response })) return { retries: 0 };
     throw new Error("Saved editing progress is temporarily unavailable.");
   }
-  const state=JSON.parse(await data.text()) as WorkerState;
+  const state=await response.json() as WorkerState;
   if(state.agent)for(const entry of state.agent.staged) {
     if(typeof entry[1]!=="string" || !entry[1].startsWith("@blob:"))continue;
     const key=entry[1].slice(6);
@@ -45,7 +48,7 @@ export async function saveWorkerState(id: string, state: WorkerState) {
     }else staged.push([path,value]);
   }
   const saved={...state,...(state.agent?{agent:{...state.agent,staged}}:{})};
-  const { error } = await supabaseAdmin.storage.from(BUCKET).upload(`${id}.json`, JSON.stringify(saved), { contentType: "application/json", upsert: true });
+  const { error } = await supabaseAdmin.storage.from(BUCKET).upload(`${id}.json`, JSON.stringify(saved), { contentType: "application/json", cacheControl: "0", upsert: true });
   if (error) throw new Error("Could not save editing progress. Nothing further will be published.");
 }
 

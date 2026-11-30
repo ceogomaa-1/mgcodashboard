@@ -391,7 +391,9 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
       if (call.function.name === "done") {
         const summary = String(args.summary || "Changes committed.");
         if (filesChanged.size === 0) {
-          throw new AgentGuardrailError("Agent called done without committing any changes.");
+          messages.push({ role: "tool", tool_call_id: call.id, content: "No changes have been staged. Read the relevant files, use replace_text or write_file to make the requested changes, then call done. If the request is already satisfied or cannot be completed, explain that with cannot_complete." });
+          await save(step + 1);
+          continue;
         }
         verificationPaths = Array.isArray(args.verificationPaths) ? args.verificationPaths.filter((p): p is string => typeof p === "string") : ["/"];
         await save(step);

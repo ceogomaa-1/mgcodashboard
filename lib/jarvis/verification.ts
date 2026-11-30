@@ -8,6 +8,9 @@ import { chatResponse } from "./retry";
 
 export type PageEvidence = { path: string; viewport: string; screenshot: string; text: string; media: unknown[]; controls: unknown[]; errors: string[] };
 const BUCKET = "rue-verification";
+export class VerificationPageError extends Error {
+  constructor(public path: string, public status: number) { super(`Website page ${path} returned HTTP ${status} during browser verification.`); }
+}
 async function screenshotPage(page: Page, viewport: {width:number;height:number}, height: number) {
   const imageHeight = Math.max(viewport.height, Math.min(height, 12000));
   const session = await page.context().newCDPSession(page);
@@ -102,7 +105,7 @@ export async function capturePage(input: { url: string; path: string; jobId: str
         page.on("response", response => { if (response.status() >= 400 && ["document","script","stylesheet","image","media"].includes(response.request().resourceType())) errors.push(`${response.status()}: ${new URL(response.url()).pathname}`); });
         const response = await page.goto(origin + input.path, { waitUntil: "domcontentloaded", timeout: 30000 });
         console.info("Rue browser check",input.jobId,viewport.name,"page loaded");
-        if (!response?.ok()) throw new Error("The preview page did not load successfully.");
+        if (!response?.ok()) throw new VerificationPageError(input.path, response?.status() || 0);
         // The club's opening dialog covers the coach portrait during its first
         // seconds. Dismiss it through the same public control a visitor uses,
         // then capture the page the client actually asked to change.

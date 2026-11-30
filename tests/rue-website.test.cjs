@@ -92,3 +92,13 @@ test('Vercel team-scoped token keeps accessible projects and reports inaccessibl
  t.mock.method(global,'fetch',async url=>new URL(url).searchParams.get('teamId')==='team_only'?json({projects:[{id:'p',name:'site',accountId:'team_only'}]}):new Response(JSON.stringify({error:{message:'Forbidden'}}),{status:403}));
  const warnings=[];const rows=await loader()('lib/vercel/api.ts').listProjects(warnings);assert.equal(rows.length,1);assert.equal(warnings.length,2);
 });
+
+test('premature done is corrected within the same editing session',async t=>{
+ const {agent,commits}=agentHarness(t,[[call('done',{summary:'Done'})],[call('write_file',{path:'app/page.tsx',content:'export default function Page(){return <h1>Updated</h1>}',message:'heading'})],[call('done',{summary:'Updated heading'})]]);
+ const result=await agent.runCodingAgent(input);assert.equal(commits.length,1);assert.equal(result.lastCommitSha,'published');
+});
+test('preview checks distinguish shared variables from wrong-branch overrides',async t=>{
+ process.env.VERCEL_API_TOKEN='test';
+ t.mock.method(global,'fetch',async()=>json({envs:[{key:'SUPABASE_SECRET_KEY',target:['production']},{key:'SUPABASE_SECRET_KEY',target:['preview'],gitBranch:'unrelated'},{key:'NEXT_PUBLIC_SUPABASE_URL',target:['production','preview']},{key:'MAIL_KEY',target:['production']}]}));
+ const api=loader()('lib/vercel/api.ts');assert.deepEqual(await api.previewEnvironmentIssues('project','rue/job','team'),['SUPABASE_SECRET_KEY']);assert.deepEqual(await api.previewEnvironmentIssues('project','unrelated','team'),[]);
+});
