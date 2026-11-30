@@ -146,13 +146,16 @@ export async function capturePage(input: { url: string; path: string; jobId: str
           return {
             text: document.body.innerText.slice(0,18000),
             overflow: document.documentElement.scrollWidth > innerWidth + 3,
+            overflowElements: [...document.querySelectorAll("header *, nav *, main > *, footer > *")].filter(el => {
+              const r=el.getBoundingClientRect(); return visible(el) && r.right>innerWidth+3;
+            }).slice(0,8).map(el=>({element:el.tagName.toLowerCase(),className:el.getAttribute("class"),right:Math.round(el.getBoundingClientRect().right)})),
             media: [...document.querySelectorAll("img,video")].filter(visible).map(el => el instanceof HTMLImageElement ? {kind:"image",src:el.currentSrc||el.src,alt:el.alt,loaded:el.complete&&el.naturalWidth>0} : {kind:"video",src:(el as HTMLVideoElement).currentSrc,loaded:(el as HTMLVideoElement).readyState>=1,error:Boolean((el as HTMLVideoElement).error)}),
             controls: [...document.querySelectorAll("a,button")].filter(visible).slice(0,100).map(el=>({label:(el.textContent||el.getAttribute("aria-label")||"").trim().slice(0,150),href:el.getAttribute("href")})),
             height: document.documentElement.scrollHeight,
           };
         });
         if (!facts.text.trim()) errors.push("The page is blank.");
-        if (facts.overflow) errors.push("Horizontal overflow at this viewport.");
+        if (facts.overflow) errors.push(`Horizontal overflow at ${viewport.width}px. Inspect these out-of-bounds elements: ${JSON.stringify(facts.overflowElements)}. Preserve intended clipped carousels; fix elements extending the page width.`);
         if (facts.media.some(m => !m.loaded)) errors.push("Visible images or videos did not finish loading.");
         if (facts.height > 12000) errors.push("The full page is too long to verify completely in this pass.");
         const key = `${input.jobId}/${input.stage}/${encodeURIComponent(input.path)}/${viewport.name}.jpg`;
