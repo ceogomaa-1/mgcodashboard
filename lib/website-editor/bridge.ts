@@ -1,12 +1,12 @@
 // This small public runtime applies published content. Editing controls activate only
 // inside an iframe after a message from the dashboard's exact trusted origin.
-export const EDITOR_BRIDGE_VERSION = 3;
+export const EDITOR_BRIDGE_VERSION = 4;
 export const EDITOR_BRIDGE = String.raw`(() => {
   if (window.__mgcoBridge) return;
-  window.__mgcoBridge = 3;
+  window.__mgcoBridge = 4;
   const allowed = ['https://www.mgcodashboard.com', 'https://mgcodashboard.com'];
   let origin = '', session = '', editing = false, selected = null, overlay = null, handle = null;
-  let documentState = {version:1, patches:[]}, timer, applying = false;
+  let documentState = {version:1, patches:[]}, timer, applying = false, publishedId = '';
   const originals = new Map(), inserted = new Map();
   const attributes = ['style','src','srcset','sizes','href','alt','loading','data-src','data-srcset'];
   const copyTags = new Set('div span p h1 h2 h3 h4 h5 h6 a button img video section article main header footer nav ul ol li strong em small label figure figcaption blockquote picture source svg path circle rect line polyline polygon g br hr sup sub time details summary table thead tbody tr th td'.split(' '));
@@ -72,6 +72,7 @@ export const EDITOR_BRIDGE = String.raw`(() => {
     for (const el of inserted.values()) el.remove(); inserted.clear();
   }
   function block(b) {
+    if (!['section','text','button','image','video','component'].includes(b.kind)) return null;
     if (b.kind === 'component') {
       const template = document.createElement('template'); template.innerHTML = b.html || '';
       const el = template.content.firstElementChild || document.createElement('div');
@@ -137,7 +138,7 @@ export const EDITOR_BRIDGE = String.raw`(() => {
       for (const b of p.blocks || []) {
         const key = p.page + p.selector + b.id;
         let added = inserted.get(key);
-        if (!added?.isConnected) { added = block(b); after.after(added); inserted.set(key,added); }
+        if (!added?.isConnected) { added = block(b); if (!added) { skipped++; continue; } after.after(added); inserted.set(key,added); }
         after = added;
       }
     }
@@ -180,7 +181,7 @@ export const EDITOR_BRIDGE = String.raw`(() => {
       origin = event.origin; session = d.session; editing = true;
       dismissDialogs();
       if (!overlay) { overlay = document.createElement('div'); overlay.dataset.mgcoOverlay = 'true'; document.body.append(overlay); handle = document.createElement('div'); handle.dataset.mgcoOverlay = 'true'; handle.dataset.mgcoDragHandle = 'true'; handle.textContent = '⋮⋮ Drag'; handle.style.display = 'none'; document.body.append(handle); }
-      send('ready',{page:location.pathname,title:document.title,version:3}); pagesKey = ''; reportPages();
+      send('ready',{page:location.pathname,title:document.title,version:4}); pagesKey = ''; reportPages();
     } else if (origin === event.origin && d.session === session) {
       if (d.type === 'document' && d.document?.version === 1 && Array.isArray(d.document.patches)) { documentState = d.document; apply(true); }
       if (d.type === 'parent' && selected?.parentElement && selected.parentElement !== document.body) select(selected.parentElement);
@@ -237,11 +238,27 @@ export const EDITOR_BRIDGE = String.raw`(() => {
     if (e.key.toLowerCase() === 'v') { e.preventDefault(); send('paste-request'); }
   },true);
   addEventListener('scroll',position,true); addEventListener('resize',position);
+  async function refreshPublished() {
+    if (editing) return;
+    try {
+      const response = await fetch('/mgco-content.json',{cache:'no-store'});
+      if (!response.ok || editing) return;
+      const data = await response.json();
+      if (data?.version !== 1 || editing) return;
+      if (Number(data.bridgeVersion) > 4) { location.reload(); return; }
+      const id = data.publishId || JSON.stringify(data);
+      if (id === publishedId) return;
+      publishedId = id; documentState = data; apply(true);
+    } catch {}
+  }
   function start() {
     dismissDialogs();
-    fetch('/mgco-content.json',{cache:'no-store'}).then(r => r.ok ? r.json() : null).then(data => { if (data?.version === 1 && !editing) { documentState = data; apply(false); } }).catch(() => {});
+    refreshPublished();
     observe();
   }
+  addEventListener('focus',refreshPublished);
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden) refreshPublished(); });
+  setInterval(()=>{ if (!document.hidden) refreshPublished(); },60000);
   // Next can hydrate after window load. Editing the server HTML earlier makes
   // React discard the customized nodes and can trigger a hydration error.
   if (document.readyState === 'complete') setTimeout(start,1500);

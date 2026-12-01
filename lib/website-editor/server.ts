@@ -1,9 +1,15 @@
+import { createHash } from "node:crypto";
 import { getBranchHeadSha, getFile, getTree, fromBase64, toBase64, commitFiles } from "@/lib/github/api";
-import { EDITOR_BRIDGE, EDITOR_BRIDGE_VERSION } from "./bridge";
+import { EDITOR_BRIDGE } from "./bridge";
 import { EMPTY_DOCUMENT, validateDocument } from "./schema";
 
 export type EditorConnection = { github_repo: string; github_branch: string; website_url: string; vercel_project_id: string; vercel_team_id: string | null };
 export const CONTENT_PATH = "public/mgco-content.json";
+export const EDITOR_BRIDGE_SRC = `/mgco-editor.js?v=${createHash("sha256").update(EDITOR_BRIDGE).digest("hex").slice(0, 12)}`;
+const bridgeScriptPattern = /src=(['"])\/mgco-editor\.js(?:\?[^'\"]*)?\1/;
+export function versionEditorBridgeScript(source: string) {
+  return source.replace(bridgeScriptPattern, `src="${EDITOR_BRIDGE_SRC}"`);
+}
 export async function readEditor(connection: EditorConnection) {
   const head = await getBranchHeadSha(connection.github_repo, connection.github_branch);
   const [content, bridge, tree] = await Promise.all([
@@ -21,14 +27,12 @@ export async function installEditor(connection: EditorConnection) {
   if (!file) throw new Error("Website entry point is unavailable.");
   const original = fromBase64(file.contentBase64);
   const files = [{ path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
-  const bridgeSrc = `/mgco-editor.js?v=${EDITOR_BRIDGE_VERSION}`;
-  const existingBridge = /src=(['"])\/mgco-editor\.js(?:\?[^'\"]*)?\1/;
-  if (!existingBridge.test(original)) {
+  if (!bridgeScriptPattern.test(original)) {
     if (!original.includes("</body>")) throw new Error("Your team needs to connect this website layout before visual editing can start.");
-    const script = entry.endsWith(".html") ? `<script defer src="${bridgeSrc}"></script>` : `<script defer src="${bridgeSrc}" />`;
+    const script = entry.endsWith(".html") ? `<script defer src="${EDITOR_BRIDGE_SRC}"></script>` : `<script defer src="${EDITOR_BRIDGE_SRC}" />`;
     files.push({ path: entry, contentBase64: toBase64(original.replace("</body>", script + "\n</body>")) });
   } else {
-    const updated = original.replace(existingBridge, `src="${bridgeSrc}"`);
+    const updated = versionEditorBridgeScript(original);
     if (updated !== original) files.push({ path: entry, contentBase64: toBase64(updated) });
   }
   if (!tree.some(e => e.path === CONTENT_PATH)) files.push({ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify(EMPTY_DOCUMENT)) });

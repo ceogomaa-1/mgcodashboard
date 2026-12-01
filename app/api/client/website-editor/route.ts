@@ -3,8 +3,8 @@ import { isMissingStorageObject } from "@/lib/storage-errors";
 import { requireClientFeature } from "@/lib/client-controls-server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { safeWebsiteUrl } from "@/lib/website-url";
-import { readEditor, installEditor, CONTENT_PATH, type EditorConnection } from "@/lib/website-editor/server";
-import { EDITOR_BRIDGE } from "@/lib/website-editor/bridge";
+import { readEditor, installEditor, CONTENT_PATH, versionEditorBridgeScript, type EditorConnection } from "@/lib/website-editor/server";
+import { EDITOR_BRIDGE, EDITOR_BRIDGE_VERSION } from "@/lib/website-editor/bridge";
 import { validateDocument } from "@/lib/website-editor/schema";
 import { commitFiles, fromBase64, getBranchHeadSha, getFile, getTree, toBase64 } from "@/lib/github/api";
 import { BUCKET, downloadJarvisAttachmentBase64 } from "@/lib/jarvis/storage";
@@ -124,11 +124,21 @@ export async function POST(req: Request) {
         }, { status: 409 });
       }
     }
-    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify({ ...document, publishId: crypto.randomUUID() }, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
+    const files = [{ path: CONTENT_PATH, contentBase64: toBase64(JSON.stringify({ ...document, publishId: crypto.randomUUID(), bridgeVersion: EDITOR_BRIDGE_VERSION }, null, 2)) }, { path: "public/mgco-editor.js", contentBase64: toBase64(EDITOR_BRIDGE) }];
+    const tree = await getTree(ctx.connection.github_repo, head);
+    const layout = ["index.html", "app/layout.tsx", "app/layout.jsx", "src/app/layout.tsx", "src/app/layout.jsx", "pages/_document.tsx", "pages/_document.jsx"].find(path => tree.some(entry => entry.path === path));
+    if (layout) {
+      const file = await getFile(ctx.connection.github_repo, layout, head);
+      if (file) {
+        const original = fromBase64(file.contentBase64);
+        const updated = versionEditorBridgeScript(original);
+        if (updated !== original) files.push({ path: layout, contentBase64: toBase64(updated) });
+      }
+    }
     const referencedAssets = assets.filter(asset => JSON.stringify(document).includes(asset.path));
     // Uploaded paths are unique per asset. Keep media already committed in the
     // site repo; a text-only publish should not download and re-upload it all.
-    const existingPaths = new Set((await getTree(ctx.connection.github_repo, head)).map(entry => entry.path));
+    const existingPaths = new Set(tree.map(entry => entry.path));
     const usedAssets = referencedAssets.filter(asset => !existingPaths.has("public" + asset.path));
     const mediaFiles = new Array<{ path: string; contentBase64: string; size: number }>(usedAssets.length);
     let nextAsset = 0;

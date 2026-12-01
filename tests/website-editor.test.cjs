@@ -21,6 +21,15 @@ test('normal visitors see published edits with no editor controls; nested icons 
  assert.equal(w.document.querySelectorAll('[data-mgco-overlay]').length,0);
  assert.equal(w.document.querySelector('p span').textContent,'★');dom.window.close();
 });
+test('an open public tab refreshes published edits when it regains focus',async()=>{
+ const first={version:1,publishId:'first',bridgeVersion:4,patches:[patch]};
+ const {dom,w}=await setup(first);
+ await new Promise(r=>setTimeout(r,1600));
+ assert.equal(w.document.querySelector('p').textContent,'Welcome★');
+ w.fetch=async()=>({ok:true,json:async()=>({...first,publishId:'second',patches:[{...patch,text:'Now live'}]})});
+ w.dispatchEvent(new w.Event('focus'));await pause();
+ assert.equal(w.document.querySelector('p').textContent,'Now live★');dom.window.close();
+});
 test('only the exact dashboard parent can activate editing; draft undo restores originals',async()=>{
  const {dom,w,parent,send,messages}=await setup(undefined,true);
  send({type:'connect'},'https://attacker.example');assert.equal(messages.length,0);
@@ -84,6 +93,12 @@ test('background images preview, restore, and reject unsafe URLs',async()=>{
 test('repository pages include static app routes and route groups without guessing dynamic URLs',()=>{
  const {editorPages}=load('lib/website-editor/server.ts');const paths=editorPages(['src/app/page.tsx','src/app/about/page.tsx','src/app/(public)/gallery/page.tsx','src/app/programs/[slug]/page.tsx','src/app/api/data/route.ts','pages/contact.tsx']).map(p=>p.path);
  assert.deepEqual(paths,['/','/about','/contact','/gallery']);
+});
+test('website entry uses a content-derived editor script URL',()=>{
+ const {EDITOR_BRIDGE_SRC,versionEditorBridgeScript}=load('lib/website-editor/server.ts');
+ assert.match(EDITOR_BRIDGE_SRC,/^\/mgco-editor\.js\?v=[a-f0-9]{12}$/);
+ assert.equal(versionEditorBridgeScript('<script defer src="/mgco-editor.js?v=old" />'),`<script defer src="${EDITOR_BRIDGE_SRC}" />`);
+ assert.equal(versionEditorBridgeScript(`<script defer src="${EDITOR_BRIDGE_SRC}" />`),`<script defer src="${EDITOR_BRIDGE_SRC}" />`);
 });
 test('copied components can be selected, edited, moved and restored across document updates',async()=>{
  const {dom,w,send,messages}=await setup(undefined,true);send({type:'connect'});
