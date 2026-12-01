@@ -6,8 +6,11 @@ import { CONTENT_PATH, type EditorConnection } from "./server";
 export async function editorPublishStatus(connection: EditorConnection, sha: string) {
   const deployment = await getDeploymentByCommitSha(connection.vercel_project_id, sha, connection.vercel_team_id || undefined);
   if (deployment?.state !== "READY") return { status: deployment?.state || "PENDING" };
-  const expected = await getFile(connection.github_repo, CONTENT_PATH, sha);
-  if (!expected) return { status: "VERIFYING" };
+  const [expected, expectedBridge] = await Promise.all([
+    getFile(connection.github_repo, CONTENT_PATH, sha),
+    getFile(connection.github_repo, "public/mgco-editor.js", sha),
+  ]);
+  if (!expected || !expectedBridge) return { status: "VERIFYING" };
   try {
     const url = new URL("/mgco-content.json", connection.website_url);
     url.searchParams.set("publish", sha);
@@ -15,6 +18,10 @@ export async function editorPublishStatus(connection: EditorConnection, sha: str
     if (!response.ok) return { status: "VERIFYING" };
     const document = JSON.parse(fromBase64(expected.contentBase64));
     if (JSON.stringify(await response.json()) !== JSON.stringify(document)) return { status: "VERIFYING" };
+    const bridgeUrl = new URL("/mgco-editor.js", connection.website_url);
+    bridgeUrl.searchParams.set("publish", sha);
+    const bridgeResponse = await fetch(bridgeUrl, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!bridgeResponse.ok || await bridgeResponse.text() !== fromBase64(expectedBridge.contentBase64)) return { status: "VERIFYING" };
     const media = new Set<string>();
     for (const patch of document.patches || []) {
       for (const path of [patch.src, patch.backgroundSrc, ...(patch.blocks || []).map((block: { url?: string }) => block.url)]) {

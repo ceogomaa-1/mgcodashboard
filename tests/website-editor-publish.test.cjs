@@ -4,22 +4,24 @@ const loader = require('./load-ts.cjs');
 const connection = {github_repo:'owner/site',github_branch:'main',website_url:'https://site.example',vercel_project_id:'project',vercel_team_id:null};
 const document = {version:1,patches:[{page:'/',selector:'body > img:nth-of-type(1)',tag:'img',originalText:'',src:'/mgco-media/photo.png'}],publishId:'unique-release'};
 
-test('publishing is only live when the public domain serves the exact release and its media', async () => {
+test('publishing is only live when the public domain serves the exact release, editor bridge, and media', async () => {
  const originalFetch = global.fetch;
- let state = 'BUILDING', live = {...document,publishId:'old-release'}, mediaOK = true;
+ const bridge='current-editor-bridge';
+ let state = 'BUILDING', live = {...document,publishId:'old-release'}, liveBridge=bridge, mediaOK = true;
  const {editorPublishStatus} = loader({
   '@/lib/vercel/api':{getDeploymentByCommitSha:async()=>({state})},
-  '@/lib/github/api':{getFile:async()=>({contentBase64:Buffer.from(JSON.stringify(document)).toString('base64')}),fromBase64:s=>Buffer.from(s,'base64').toString()},
+  '@/lib/github/api':{getFile:async(_repo,path)=>({contentBase64:Buffer.from(path.endsWith('.js')?bridge:JSON.stringify(document)).toString('base64')}),fromBase64:s=>Buffer.from(s,'base64').toString()},
  })('lib/website-editor/publish-status.ts');
  global.fetch = async (url, options) => {
   assert.equal(new URL(url).origin,'https://site.example');
   assert.equal(options.cache,'no-store');
-  return options.method === 'HEAD' ? {ok:mediaOK} : {ok:true,json:async()=>live};
+  return options.method === 'HEAD' ? {ok:mediaOK} : new URL(url).pathname.endsWith('.js') ? {ok:true,text:async()=>liveBridge} : {ok:true,json:async()=>live};
  };
  try {
   assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'BUILDING');
   state='READY'; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'VERIFYING');
-  live=document; mediaOK=false; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'VERIFYING');
+  live=document; liveBridge='old-editor-bridge'; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'VERIFYING');
+  liveBridge=bridge; mediaOK=false; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'VERIFYING');
   mediaOK=true; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'READY');
   global.fetch=async()=>{throw Error('offline')}; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'VERIFYING');
   state='ERROR'; assert.equal((await editorPublishStatus(connection,'a'.repeat(40))).status,'ERROR');
