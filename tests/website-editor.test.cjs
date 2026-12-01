@@ -85,4 +85,36 @@ test('repository pages include static app routes and route groups without guessi
  const {editorPages}=load('lib/website-editor/server.ts');const paths=editorPages(['src/app/page.tsx','src/app/about/page.tsx','src/app/(public)/gallery/page.tsx','src/app/programs/[slug]/page.tsx','src/app/api/data/route.ts','pages/contact.tsx']).map(p=>p.path);
  assert.deepEqual(paths,['/','/about','/contact','/gallery']);
 });
+test('copied components can be selected, edited, moved and restored across document updates',async()=>{
+ const {dom,w,send,messages}=await setup(undefined,true);send({type:'connect'});
+ const source=w.document.querySelector('main');source.insertAdjacentHTML('beforeend','<section class="card"><h2>Welcome</h2><a href="/about">Learn more</a></section>');
+ const section=source.querySelector('section');section.dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+ send({type:'copy'});const html=messages.filter(m=>m.type==='copied').at(-1).html;
+ assert.match(html,/Welcome/);assert.match(html,/class="card"/);
+ const {validateDocument}=load('lib/website-editor/schema.ts');
+ const component={id:'copied-1',kind:'component',text:'Copied component',html};
+ const document={version:1,patches:[{...patch,blocks:[component],x:25,y:40}]};
+ assert.deepEqual(validateDocument(document),document);
+ send({type:'document',document});
+ const pasted=w.document.querySelector('[data-mgco-block="copied-1"]');assert.equal(pasted.querySelector('h2').textContent,'Welcome');
+ assert.equal(w.document.querySelector('p').style.translate,'25px 40px');
+ pasted.querySelector('h2').dispatchEvent(new w.MouseEvent('click',{bubbles:true,cancelable:true}));
+ const selection=messages.filter(m=>m.type==='component-selected').at(-1).element;assert.equal(selection.blockId,'copied-1');assert.equal(selection.text,'Welcome');
+ send({type:'component-edit',blockId:'copied-1',path:selection.path,field:'text',value:'New welcome'});
+ const updated=messages.filter(m=>m.type==='component-updated').at(-1).html;assert.match(updated,/New welcome/);
+ send({type:'component-edit',blockId:'copied-1',path:selection.path,field:'style',key:'color',value:'#ff0000'});
+ const styled=messages.filter(m=>m.type==='component-updated').at(-1).html;assert.match(styled,/color: rgb\(255, 0, 0\)/);
+ assert.doesNotThrow(()=>validateDocument({version:1,patches:[{...patch,blocks:[{...component,html:styled}]}]}));
+ send({type:'document',document:{version:1,patches:[{...patch,blocks:[{...component,html:updated,x:120,y:80}]}]}});
+ assert.equal(w.document.querySelector('[data-mgco-block]').querySelector('h2').textContent,'New welcome');
+ assert.equal(w.document.querySelector('[data-mgco-block]').style.translate,'120px 80px');
+ send({type:'document',document:{version:1,patches:[]}});assert.equal(w.document.querySelectorAll('[data-mgco-block]').length,0);dom.window.close();
+});
+test('copied component validation rejects active content and unsafe links',()=>{
+ const {validateDocument}=load('lib/website-editor/schema.ts');
+ const base={...patch,blocks:[{id:'x',kind:'component',text:'Copy',html:'<div><a href="/about">Safe</a></div>'}]};
+ assert.doesNotThrow(()=>validateDocument({version:1,patches:[base]}));
+ for(const html of ['<div onclick="alert(1)">Bad</div>','<script>alert(1)</script>','<a href="javascript:alert(1)">Bad</a>'])
+  assert.throws(()=>validateDocument({version:1,patches:[{...base,blocks:[{...base.blocks[0],html}]}]}));
+});
 

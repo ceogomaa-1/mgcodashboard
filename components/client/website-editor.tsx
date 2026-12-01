@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, ArrowUpRight, Check, ChevronUp, Eye, Globe, Image as ImageIcon, Layers3, Loader2, Monitor, MousePointer2, Plus, Redo2, Save, Smartphone, Sparkles, Square, Tablet, Trash2, Type, Undo2, Upload, Video, X } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, ChevronUp, Copy, ClipboardPaste, Eye, Globe, Image as ImageIcon, Layers3, Loader2, Monitor, MousePointer2, Plus, Redo2, Save, Smartphone, Sparkles, Square, Tablet, Trash2, Type, Undo2, Upload, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { EMPTY_DOCUMENT, type EditorDocument, type EditorPatch, type EditorBlock } from "@/lib/website-editor/schema";
+import type { EditorDocument, EditorPatch, EditorBlock } from "@/lib/website-editor/schema";
+const EMPTY_DOCUMENT: EditorDocument = { version: 1, patches: [] };
 
 type Selection = EditorPatch & { canEditText: boolean };
+type ComponentSelection = { blockId: string; selector: string; page: string; path: number[]; tag: string; canEditText: boolean; text: string; href: string; src: string; alt: string; style: Record<string, string> };
 type Asset = { storagePath: string; path: string; previewUrl: string };
 type WebsitePage = { path: string; label: string };
 type StaleIssue = { page: string; selector: string };
@@ -27,12 +29,25 @@ function mediaPreview(value: string | undefined, base: string) {
   try { const url = new URL(value || "", base); return ["https:", "http:"].includes(url.protocol) ? url.href : undefined; }
   catch { return undefined; }
 }
+function componentMedia(html: string, assets: Asset[], preview: boolean) {
+  if (!html || typeof DOMParser === "undefined") return html;
+  const dom = new DOMParser().parseFromString(html, "text/html");
+  for (const el of dom.body.querySelectorAll("[src], [poster]")) for (const key of ["src", "poster"]) {
+    const value = el.getAttribute(key);
+    const asset = assets.find(a => preview ? a.path === value : a.previewUrl === value);
+    if (asset) el.setAttribute(key, preview ? asset.previewUrl : asset.path);
+  }
+  return dom.body.innerHTML;
+}
 
 export function WebsiteEditor() {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [doc, setDoc] = useState<EditorDocument>(EMPTY_DOCUMENT);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [selected, setSelected] = useState<Selection | null>(null);
+  const [component, setComponent] = useState<ComponentSelection | null>(null);
+  const [clipboard, setClipboard] = useState("");
+  const [pasteRequest, setPasteRequest] = useState(0);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -95,12 +110,29 @@ export function WebsiteEditor() {
         setPages(previous => [...new Map([...previous,...valid].map(p => [p.path,p])).values()].sort((a,b) => a.path.localeCompare(b.path)));
       }
       if (d.type === "media-error") setError(d.message);
-      if (d.type === "selected") { setSelected(d.element); setTab("design"); }
+      if (d.type === "selected") { setSelected(d.element); setComponent(null); setTab("design"); }
+      if (d.type === "component-selected") { setComponent(d.element); setSelected(null); setTab("design"); }
+      if (d.type === "copied" && typeof d.html === "string" && d.html) { setClipboard(componentMedia(d.html, assets, false)); setNotice("Component copied. Select a destination on any page and paste it."); }
+      if (d.type === "paste-request") setPasteRequest(n => n + 1);
+      if (d.type === "moved") {
+        const x = Math.max(-10000, Math.min(10000, d.x)), y = Math.max(-10000, Math.min(10000, d.y));
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        const latest = docRef.current;
+        if (d.blockId) {
+          const owner = latest.patches.find(p => p.page === page && p.blocks?.some(b => b.id === d.blockId));
+          if (owner) change({ ...latest, patches: latest.patches.map(p => p === owner ? { ...p, blocks: p.blocks?.map(b => b.id === d.blockId ? { ...b, x, y } : b) } : p) });
+        } else if (selected && selected.selector === d.selector && selected.page === page) patch({ x, y }, selected);
+      }
+      if (d.type === "component-updated" && typeof d.html === "string") {
+        const latest = docRef.current;
+        const owner = latest.patches.find(p => p.page === page && p.blocks?.some(b => b.id === d.blockId));
+        if (owner) change({ ...latest, patches: latest.patches.map(p => p === owner ? { ...p, blocks: p.blocks?.map(b => b.id === d.blockId ? { ...b, html: componentMedia(d.html, assets, false) } : b) } : p) });
+      }
       if (d.type === "applied") setSkipped(d.skipped || 0);
       if (d.type === "notice") setNotice(d.message);
     }
     window.addEventListener("message", receive); return () => window.removeEventListener("message", receive);
-  }, [origin]);
+  }, [origin, page, selected, assets]);
   useEffect(() => {
     if (!setup?.installed || ready) return;
     const timer = setInterval(() => post("connect"), 1500);
@@ -110,7 +142,7 @@ export function WebsiteEditor() {
     if (!ready) return;
     const preview = JSON.parse(JSON.stringify(doc)) as EditorDocument;
     const url = (value?: string) => assets.find(a => a.path === value)?.previewUrl || value;
-    for (const p of preview.patches) { if (p.src) p.src = url(p.src); if (p.backgroundSrc) p.backgroundSrc = url(p.backgroundSrc); for (const b of p.blocks || []) if (b.url) b.url = url(b.url); }
+    for (const p of preview.patches) { if (p.src) p.src = url(p.src); if (p.backgroundSrc) p.backgroundSrc = url(p.backgroundSrc); for (const b of p.blocks || []) { if (b.url) b.url = url(b.url); if (b.html) b.html = componentMedia(b.html, assets, true); } }
     post("document", { document: preview });
   }, [doc, assets, ready, post]);
   useEffect(() => {
@@ -159,10 +191,42 @@ export function WebsiteEditor() {
     const value: EditorPatch = { selector: target.selector, tag: target.tag, originalText: target.originalText, page: target.page, ...current, ...fields };
     change({ version: 1, patches: [...latest.patches.filter(p => p !== current), value] });
   }
+  function paste() {
+    if (!clipboard) { setNotice("Copy a component first, then select where to paste it."); return; }
+    if (!selected && !component) { setNotice("Select an element on the destination page first."); return; }
+    const latest = docRef.current;
+    const anchor = component ? latest.patches.find(p => p.page === component.page && p.selector === component.selector) : latest.patches.find(p => p.page === selected?.page && p.selector === selected?.selector);
+    const target = selected || anchor;
+    if (!target) return;
+    const newBlock: EditorBlock = { id: crypto.randomUUID(), kind: "component", text: "Copied component", html: clipboard };
+    const blocks = [...(anchor?.blocks || [])];
+    const index = component ? blocks.findIndex(b => b.id === component.blockId) : blocks.length - 1;
+    blocks.splice(index + 1, 0, newBlock);
+    const value: EditorPatch = { selector: target.selector, tag: target.tag, originalText: target.originalText, page: target.page, ...anchor, blocks };
+    change({ version: 1, patches: [...latest.patches.filter(p => p !== anchor), value] });
+    setNotice("Component pasted. Click it to edit its text, links, or media; drag it to position it.");
+  }
+  function editComponent(field: "text" | "href" | "src" | "alt", value: string) {
+    if (!component) return;
+    setComponent(c => c ? { ...c, [field]: value } : c);
+    post("component-edit", { blockId: component.blockId, path: component.path, field, value });
+  }
+  function editComponentStyle(key: string, value: string) {
+    if (!component) return;
+    setComponent(c => c ? { ...c, style: { ...c.style, [key]: value } } : c);
+    post("component-edit", { blockId: component.blockId, path: component.path, field: "style", key, value });
+  }
+  function removeComponent() {
+    if (!component) return;
+    const latest = docRef.current;
+    change({ ...latest, patches: latest.patches.map(p => ({ ...p, blocks: p.blocks?.filter(b => b.id !== component.blockId) })) });
+    setComponent(null);
+  }
+  useEffect(() => { if (pasteRequest) paste(); }, [pasteRequest]);
   function navigatePage(path: string) {
     if (!/^\/(?!\/)/.test(path) || /[?#\\]/.test(path)) { setError('Select a website page or enter a path such as /about.'); return; }
     if (path === page && ready) return;
-    setPage(path); setPageInput(path); setReady(false); setSelected(null); setSkipped(0); setError('');
+    setPage(path); setPageInput(path); setReady(false); setSelected(null); setComponent(null); setSkipped(0); setError('');
   }
   const current = selected ? doc.patches.find(p => p.selector === selected.selector && p.page === selected.page) : undefined;
   function appearance(key: string, value: string) { patch({ style: { ...current?.style, [key]: value } }); }
@@ -236,7 +300,10 @@ export function WebsiteEditor() {
       <aside className="flex w-full flex-col border-b border-white/10 xl:w-72 xl:shrink-0 xl:border-b-0 xl:border-r">
         <div className="grid grid-cols-3 gap-1 border-b border-white/10 p-3">{([['design', MousePointer2, 'Design'], ['insert', Plus, 'Insert'], ['changes', Layers3, 'Changes']] as const).map(([id, Icon, label]) => <button key={id} onClick={() => setTab(id)} className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-xs ${tab === id ? 'bg-white/10 text-white' : 'text-slate-500 hover:text-white'}`}><Icon size={13}/>{label}</button>)}</div>
         <fieldset disabled={!!busy || !!pending} className="min-w-0 max-h-[45vh] space-y-6 disabled:opacity-60 transition-opacity duration-200 overflow-y-auto p-5 xl:max-h-[calc(100vh-190px)]">
-          {tab === "design" && !selected && <div className="py-8"><div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-400/20 bg-indigo-400/5 text-indigo-300"><MousePointer2 size={22}/></div><h2 className="text-sm font-medium">What would you like to change?</h2><p className="mt-3 text-xs leading-6 text-slate-400">Click text to rewrite it, or a photo to replace it. Choose another page above the canvas. Your changes appear as you work.</p><div className="mt-8 rounded-xl border border-white/5 bg-white/[.025] p-4 text-xs leading-6 text-slate-500"><Sparkles size={16} className="mb-2 text-indigo-300"/>1. Select something on the page. 2. Make your changes. 3. Publish when you’re ready.</div></div>}
+          {tab === "design" && <div className="flex gap-2"><button onClick={() => post("copy")} disabled={!selected && !component} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-white/10 py-2.5 text-xs disabled:opacity-30"><Copy size={14}/>Copy</button><button onClick={paste} disabled={!clipboard || (!selected && !component)} className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-white/10 py-2.5 text-xs disabled:opacity-30"><ClipboardPaste size={14}/>Paste</button></div>}
+          {tab === "design" && !selected && !component && <div className="py-8"><div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-400/20 bg-indigo-400/5 text-indigo-300"><MousePointer2 size={22}/></div><h2 className="text-sm font-medium">What would you like to change?</h2><p className="mt-3 text-xs leading-6 text-slate-400">Click an element to edit it. Copy it, select a destination on any page, then paste. Drag a selected element to reposition it.</p><div className="mt-8 rounded-xl border border-white/5 bg-white/[.025] p-4 text-xs leading-6 text-slate-500"><Sparkles size={16} className="mb-2 text-indigo-300"/>1. Select something on the page. 2. Make your changes. 3. Publish when you’re ready.</div></div>}
+          {tab === "design" && component && <div className="space-y-4"><div><p className="text-[10px] uppercase tracking-[.2em] text-slate-500">Copied component</p><h2 className="mt-2 text-sm font-medium capitalize">{elementName(component.tag)}</h2><p className="mt-2 text-xs text-slate-500">Click a child element to edit it, or drag the component to move it.</p></div>{component.canEditText && <label className="block space-y-2 text-xs text-slate-400"><span>Text</span><textarea rows={3} className={fieldClass} value={component.text} onChange={e => editComponent("text", e.target.value)}/></label>}{component.tag === "a" && <label className="block space-y-2 text-xs text-slate-400"><span>Link destination</span><input className={fieldClass} value={component.href} onChange={e => editComponent("href", e.target.value)}/></label>}{["img","video"].includes(component.tag) && <label className="block space-y-2 text-xs text-slate-400"><span>Media URL</span><input className={fieldClass} value={component.src} onChange={e => editComponent("src", e.target.value)}/></label>}{component.tag === "img" && <label className="block space-y-2 text-xs text-slate-400"><span>Image description</span><input className={fieldClass} value={component.alt} onChange={e => editComponent("alt", e.target.value)}/></label>}<button onClick={removeComponent} className="flex items-center gap-2 text-xs text-rose-300"><Trash2 size={14}/>Remove copied component</button></div>}
+          {tab === "design" && component && <div className="space-y-4 border-t border-white/10 pt-5"><h3 className="text-[10px] uppercase tracking-[.2em] text-slate-500">Appearance</h3>{([['color','Text color'],['backgroundColor','Background']] as const).map(([key,label]) => <label key={key} className="flex items-center justify-between text-xs text-slate-400">{label}<input aria-label={label} type="color" className="h-7 w-9 cursor-pointer bg-transparent" value={colorHex(component.style[key])} onChange={e => editComponentStyle(key,e.target.value)}/></label>)}<div className="grid grid-cols-2 gap-3">{([['fontSize','Text size'],['borderRadius','Corners'],['padding','Spacing']] as const).map(([key,label]) => <label key={key} className="space-y-2 text-xs text-slate-400"><span>{label} · px</span><input type="number" min={0} max={999} className={fieldClass} value={parseInt(component.style[key] || "0") || 0} onChange={e => editComponentStyle(key,Math.max(0,Math.min(999,Number(e.target.value))) + "px")}/></label>)}</div><label className="block space-y-2 text-xs text-slate-400"><span>Alignment</span><select className={fieldClass} value={component.style.textAlign || "left"} onChange={e => editComponentStyle("textAlign",e.target.value)}>{['left','center','right'].map(v => <option key={v} className="bg-[#17181f]">{v}</option>)}</select></label></div>}
           {tab === "design" && selected && <>
             <div className="flex items-center justify-between"><div><p className="text-[10px] uppercase tracking-[.2em] text-slate-500">Selected element</p><h2 className="mt-2 text-sm font-medium capitalize">{elementName(selected.tag)}</h2></div><button title="Select parent section" aria-label="Select parent section" onClick={() => post("parent")} className={smallButton}><ChevronUp size={16}/></button></div>
             {selected.canEditText && <label className="block space-y-2 text-xs text-slate-400"><span>Text content</span><textarea rows={4} className={fieldClass} value={current?.text ?? selected.text ?? ""} onChange={e => patch({ text: e.target.value })}/></label>}

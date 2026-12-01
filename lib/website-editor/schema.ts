@@ -1,9 +1,10 @@
-export type EditorBlock = { id: string; kind: "section" | "text" | "button" | "image" | "video"; text: string; url?: string };
+export type EditorBlock = { id: string; kind: "section" | "text" | "button" | "image" | "video" | "component"; text: string; url?: string; html?: string; x?: number; y?: number };
 export type EditorPatch = {
   selector: string; tag: string; originalText: string; page: string;
   text?: string; href?: string; src?: string; backgroundSrc?: string; alt?: string; hidden?: boolean;
   style?: Partial<Record<"color" | "backgroundColor" | "fontSize" | "borderRadius" | "padding" | "textAlign", string>>;
   blocks?: EditorBlock[];
+  x?: number; y?: number;
 };
 export type EditorDocument = { version: 1; patches: EditorPatch[] };
 export const EMPTY_DOCUMENT: EditorDocument = { version: 1, patches: [] };
@@ -34,6 +35,10 @@ export function validateDocument(input: unknown): EditorDocument {
       clean[field] = p[field];
     }
     if (p.hidden !== undefined) { if (typeof p.hidden !== "boolean") throw new Error("Invalid visibility."); clean.hidden = p.hidden; }
+    for (const axis of ["x", "y"] as const) if (p[axis] !== undefined) {
+      if (!Number.isInteger(p[axis]) || Math.abs(p[axis]!) > 10000) throw new Error("Invalid element position.");
+      clean[axis] = p[axis];
+    }
     if (p.style) {
       clean.style = {};
       for (const [key, val] of Object.entries(p.style)) {
@@ -46,14 +51,40 @@ export function validateDocument(input: unknown): EditorDocument {
       if (!Array.isArray(p.blocks) || p.blocks.length > 30) throw new Error("Too many inserted blocks.");
       const ids = new Set<string>();
       clean.blocks = p.blocks.map(b => {
-        if (!b || !/^[a-zA-Z0-9-]{1,64}$/.test(b.id) || ids.has(b.id) || !["section", "text", "button", "image", "video"].includes(b.kind) || typeof b.text !== "string" || b.text.length > 10000) throw new Error("Invalid inserted block.");
+        if (!b || !/^[a-zA-Z0-9-]{1,64}$/.test(b.id) || ids.has(b.id) || !["section", "text", "button", "image", "video", "component"].includes(b.kind) || typeof b.text !== "string" || b.text.length > 10000) throw new Error("Invalid inserted block.");
         ids.add(b.id);
         if (b.url !== undefined && (typeof b.url !== "string" || !editorUrl(b.url, b.kind !== "button"))) throw new Error("Invalid block URL.");
         if (["image", "video", "button"].includes(b.kind) && !b.url) throw new Error("Add a destination or media URL first.");
-        return { id: b.id, kind: b.kind, text: b.text, ...(b.url ? { url: b.url } : {}) };
+        for (const axis of ["x", "y"] as const) if (b[axis] !== undefined && (!Number.isInteger(b[axis]) || Math.abs(b[axis]!) > 10000)) throw new Error("Invalid block position.");
+        if (b.kind === "component" && (typeof b.html !== "string" || b.html.length > 100000 || !safeComponentHtml(b.html))) throw new Error("Invalid copied component.");
+        return { id: b.id, kind: b.kind, text: b.text, ...(b.url ? { url: b.url } : {}), ...(b.kind === "component" ? { html: b.html } : {}), ...(b.x !== undefined ? { x: b.x } : {}), ...(b.y !== undefined ? { y: b.y } : {}) };
       });
     }
     return clean;
   });
   return { version: 1, patches };
+}
+const componentTags = new Set("div span p h1 h2 h3 h4 h5 h6 a button img video section article main header footer nav ul ol li strong em small label figure figcaption blockquote picture source svg path circle rect line polyline polygon g br hr sup sub time details summary table thead tbody tr th td".split(" "));
+const componentAttrs = new Set("class href src alt title role aria-label aria-hidden aria-expanded aria-current width height viewbox d fill stroke stroke-width cx cy r x y x1 x2 y1 y2 points controls poster type srcset sizes loading".split(" "));
+// jsdom is used only by server-side document validation.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { JSDOM } = require("jsdom") as { JSDOM: new (html: string) => { window: { document: Document; close(): void } } };
+const safeInlineStyle = (value: string) => value.length <= 4000 && value.split(";").every(part => !part.trim() || /^[a-z-]+\s*:\s*[a-zA-Z0-9\s#.,%()+\-/]*$/.test(part) && !/url\s*\(|expression\s*\(|var\s*\(/i.test(part));
+export function safeComponentHtml(html: string): boolean {
+  const dom = new JSDOM(`<body>${html}</body>`);
+  try {
+    const root = dom.window.document.body;
+    if (root.children.length !== 1 || root.querySelectorAll("*").length > 300) return false;
+    for (const el of root.querySelectorAll("*")) {
+      if (!componentTags.has(el.tagName.toLowerCase())) return false;
+      for (const attr of el.attributes) {
+        const name = attr.name.toLowerCase();
+        if (name === "style") { if (!safeInlineStyle(attr.value)) return false; continue; }
+        if (!componentAttrs.has(name)) return false;
+        if (["href", "src", "poster", "srcset"].includes(name) && !editorUrl(attr.value, name !== "href")) return false;
+        if (attr.value.length > 4000) return false;
+      }
+    }
+    return true;
+  } finally { dom.window.close(); }
 }

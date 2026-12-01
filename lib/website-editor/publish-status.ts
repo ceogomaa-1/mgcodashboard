@@ -20,6 +20,7 @@ export async function editorPublishStatus(connection: EditorConnection, sha: str
       for (const path of [patch.src, patch.backgroundSrc, ...(patch.blocks || []).map((block: { url?: string }) => block.url)]) {
         if (typeof path === "string" && path.startsWith("/mgco-media/")) media.add(path);
       }
+      for (const block of patch.blocks || []) for (const path of (block.html || "").match(/\/mgco-media\/[a-zA-Z0-9._-]+/g) || []) media.add(path);
     }
     const results = await Promise.all([...media].map(path => fetch(new URL(path, connection.website_url), {
       method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(8000),
