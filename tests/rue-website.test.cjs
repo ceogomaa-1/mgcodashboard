@@ -103,3 +103,18 @@ test('preview checks distinguish shared variables from wrong-branch overrides',a
  t.mock.method(global,'fetch',async()=>json({envs:[{key:'SUPABASE_SECRET_KEY',target:['production']},{key:'SUPABASE_SECRET_KEY',target:['preview'],gitBranch:'unrelated'},{key:'NEXT_PUBLIC_SUPABASE_URL',target:['production','preview']},{key:'MAIL_KEY',target:['production']}]}));
  const api=loader()('lib/vercel/api.ts');assert.deepEqual(await api.previewEnvironmentIssues('project','rue/job','team'),['SUPABASE_SECRET_KEY']);assert.deepEqual(await api.previewEnvironmentIssues('project','unrelated','team'),[]);
 });
+
+test('public alias resolution follows the assigned project and rejects a redirected foreign project', async t => {
+  process.env.VERCEL_API_TOKEN = 'test';
+  let foreign = false;
+  t.mock.method(global, 'fetch', async url => {
+    const host = new URL(url).pathname.split('/').at(-1);
+    return json(host === 'client.example'
+      ? { alias: host, projectId: 'prj_site', redirect: 'www.client.example' }
+      : { alias: host, projectId: foreign ? 'prj_other' : 'prj_site', deployment: { id: 'dpl_live' } });
+  });
+  const {publicWebsiteAlias} = loader()('lib/vercel/api.ts');
+  assert.deepEqual(await publicWebsiteAlias('https://client.example','prj_site'), {origin:'https://www.client.example',deploymentId:'dpl_live'});
+  foreign = true;
+  assert.equal(await publicWebsiteAlias('https://client.example','prj_site'), null);
+});

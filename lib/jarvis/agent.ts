@@ -19,6 +19,7 @@ import {
 
 import { AgentRetryableError } from "@/lib/jarvis/retry";
 import { claudeText, requestClaude, type ClaudeBlock, type ClaudeMessage } from "@/lib/jarvis/claude";
+import type { RueBudget } from "@/lib/jarvis/budget";
 
 export class AgentGuardrailError extends Error {}
 export class AgentCannotCompleteError extends Error {}
@@ -27,6 +28,7 @@ export type AgentAttachment = { name: string; mimeType: string; size: number };
 export type ResolveAttachment = (name: string) => Promise<{ contentBase64: string; mimeType: string } | null>;
 
 export type RunCodingAgentInput = {
+  budget?: RueBudget;
   checkpoint?: AgentCheckpoint;
   saveCheckpoint?: (state: AgentCheckpoint) => Promise<void>;
   requestId?: string;
@@ -79,7 +81,7 @@ const TOOLS = [
       description: "List files and subdirectories at a path in the repo. Use an empty string for the repo root.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "Directory path, e.g. 'data' or '' for root." } },
+        properties: { path: { type: "string", description: "Directory path, e.g. 'data' or '' for root." }, offset: { type: "integer", description: "Continue from nextOffset when needed." } },
         required: [],
       },
     },
@@ -88,10 +90,10 @@ const TOOLS = [
     type: "function",
     function: {
       name: "read_file",
-      description: "Read the full text content of a file in the repo.",
+      description: "Read the next slice of a repository text file. Use nextOffset only if more context is needed.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "File path relative to repo root." } },
+        properties: { path: { type: "string", description: "File path relative to repo root." }, offset: { type: "integer", description: "Start at this character offset. Use nextOffset to continue." } },
         required: ["path"],
       },
     },
@@ -279,7 +281,7 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
     }
   }
 
-  async function toolListDir(args: { path?: string }) {
+  async function toolListDir(args: { path?: string; offset?: number }) {
     const path = (args.path || "").replace(/^\/+|\/+$/g, "");
     const prefix = path ? `${path}/` : "";
     const seen = new Map<string, "dir" | "file">();
@@ -290,7 +292,9 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
       const [first, ...more] = rest.split("/");
       seen.set(first, more.length > 0 ? "dir" : entry.type === "tree" ? "dir" : "file");
     }
-    return { path: path || "/", entries: Array.from(seen.entries()).map(([name, type]) => ({ name, type })) };
+    const offset = Math.max(0, Math.trunc(args.offset || 0));
+    const entries = Array.from(seen.entries()).slice(offset, offset + 150).map(([name, type]) => ({ name, type }));
+    return { path: path || "/", entries, nextOffset: offset + entries.length < seen.size ? offset + entries.length : null };
   }
 
   async function toolReadFile(args: { path: string }) {
@@ -385,15 +389,17 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
     await input.saveCheckpoint?.({ baseSha, staged: [...staged], messages, step, result,verificationPaths });
   }
   for (let step = input.checkpoint?.step || 0; step < MAX_AGENT_STEPS; step++) {
-    await save(step);
-    if (Date.now() > deadline - 65_000) throw new AgentRetryableError("Rue is continuing your update from saved progress.", 1000);
+    if (Date.now() > deadline - 65_000) {
+      await save(step);
+      throw new AgentRetryableError("Rue is continuing your update from saved progress.", 1000);
+    }
     const blocks = await requestClaude({
       system: buildSystemPrompt(input),
       messages: claudeTranscript(messages),
       tools: TOOLS.map(({ function: tool }) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })),
       tool_choice: { type: "auto" },
       max_tokens: 10_000,
-    }, deadline - Date.now());
+    }, deadline - Date.now(), { cache: "conversation", budget: input.budget, saveBeforeCall: () => save(step) });
     const assistantMessage: ChatMessage = {
       role: "assistant",
       content: claudeText(blocks),
@@ -466,11 +472,16 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
             break;
           }
           case "list_dir":
-            result = await toolListDir(args as { path?: string });
+            result = await toolListDir(args as { path?: string; offset?: number });
             break;
-          case "read_file":
-            result = await toolReadFile(args as { path: string });
+          case "read_file": {
+            const file = await toolReadFile(args as { path: string });
+            if (typeof file.content !== "string") { result = file; break; }
+            const offset = Math.max(0, Math.trunc(Number(args.offset) || 0));
+            const end = Math.min(offset + 16000, file.content.length);
+            result = { path: file.path, content: file.content.slice(offset, end), offset, nextOffset: end < file.content.length ? end : null };
             break;
+          }
           case "search_repo":
             result = await toolSearchRepo(args as { query: string; extensions?: string[] });
             break;

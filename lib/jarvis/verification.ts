@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { claudeText, requestClaude, type ClaudeBlock } from "./claude";
 import { claudeImage } from "./claude-media";
+import type { RueBudget } from "./budget";
 
 export type PageEvidence = { path: string; viewport: string; screenshot: string; text: string; media: unknown[]; controls: unknown[]; errors: string[] };
 const BUCKET = "rue-verification";
@@ -173,7 +174,7 @@ export async function capturePage(input: { url: string; path: string; jobId: str
   return evidence;
 }
 
-export async function assessEvidence(request: string, evidence: PageEvidence[],references:{name:string;mimeType:string;contentBase64:string}[] = []) {
+export async function assessEvidence(request: string, evidence: PageEvidence[],references:{name:string;mimeType:string;contentBase64:string}[] = [], usage?: { budget: RueBudget; saveBeforeCall: () => Promise<void> }) {
   if (!evidence.length || evidence.some(e => e.errors.length)) return { passed: false, findings: evidence.flatMap(e => e.errors.map(error => `${e.path} ${e.viewport}: ${error}`)).join("\n") || "Missing browser evidence." };
   const content: ClaudeBlock[] = [{ type: "text", text: `Requested website change: ${request}\nReview every requested change, removal and media placement against the browser evidence.` }];
   for (const ref of references) {
@@ -199,7 +200,7 @@ export async function assessEvidence(request: string, evidence: PageEvidence[],r
       type: "object", additionalProperties: false, required: ["passed", "findings", "checked"],
       properties: { passed: { type: "boolean" }, findings: { type: "string" }, checked: { type: "array", items: { type: "string" } } },
     } } },
-  }, 65_000);
+  }, 65_000, usage);
   const result = JSON.parse(claudeText(blocks));
   if (typeof result.passed !== "boolean" || typeof result.findings !== "string" || !Array.isArray(result.checked) || (result.passed && !result.checked.length)) throw new Error("Verification did not return usable evidence.");
   return { passed: result.passed, findings: result.findings, checked: result.checked };

@@ -3,7 +3,9 @@
 // GitHub push actually resulted in a live deployment.
 
 const VERCEL_API_BASE = "https://api.vercel.com";
-export class VercelAccessError extends Error {}
+export class VercelAccessError extends Error {
+  constructor(message: string, public readonly status?: number) { super(message); }
+}
 
 export type VercelDeployment = {
   id: string;
@@ -36,7 +38,7 @@ type ProviderProject = { id: string; name: string; accountId: string; link?: { o
 async function vercelJson(path: string) {
   const res = await fetch(`${VERCEL_API_BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
   const json = await res.json();
-  if([401,403,404].includes(res.status))throw new VercelAccessError(`Website hosting access unavailable (${res.status}).`);
+  if([401,403,404].includes(res.status))throw new VercelAccessError(`Website hosting access unavailable (${res.status}).`, res.status);
   if (!res.ok) throw new Error(json.error?.message || `Vercel request failed (${res.status})`);
   return json;
 }
@@ -92,6 +94,31 @@ export async function websiteProject(projectId: string, teamId?: string) {
   const project = await vercelJson(`/v9/projects/${encodeURIComponent(projectId)}${query}`);
   const bypass = Object.entries(project.protectionBypass || {}).find(([,entry]) => (entry as {scope?:string}).scope === "automation-bypass")?.[0];
   return {...projectSummary(project), bypass: bypass || undefined, productionId: project.targets?.production?.id as string | undefined, aliases:(project.targets?.production?.alias||[]) as string[]};
+}
+
+/** Resolve the public hostname's active alias, including redirects within this project. */
+export async function publicWebsiteAlias(websiteUrl: string, projectId: string, teamId?: string) {
+  let url = new URL(websiteUrl);
+  const visited = new Set<string>();
+  const query = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  while (visited.size < 4) {
+    if (url.protocol !== "https:" || url.username || url.password || url.port || visited.has(url.hostname)) return null;
+    visited.add(url.hostname);
+    const alias = await vercelJson(`/v4/aliases/${encodeURIComponent(url.hostname)}${query}`).catch(error => {
+      if (error instanceof VercelAccessError && error.status === 404) return null;
+      throw error;
+    });
+    if (!alias || alias.projectId !== projectId || typeof alias.alias !== "string" || alias.alias.toLowerCase() !== url.hostname) return null;
+    if (alias.redirect) {
+      if (typeof alias.redirect !== "string") return null;
+      try { url = new URL(alias.redirect.includes("://") ? alias.redirect : `https://${alias.redirect}`); }
+      catch { return null; }
+      continue;
+    }
+    if (typeof alias.deployment?.id !== "string" || !alias.deployment.id) return null;
+    return { origin: url.origin, deploymentId: alias.deployment.id };
+  }
+  return null;
 }
 
 export async function ensurePreviewAccess(projectId:string,teamId?:string) {

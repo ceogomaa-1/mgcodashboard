@@ -4,13 +4,14 @@ import { isMissingStorageObject } from "@/lib/storage-errors";
 import type { PageEvidence } from "./verification";
 import type { RunCodingAgentResult } from "./agent";
 import { createHash } from "node:crypto";
+import type { RueBudget } from "./budget";
 
 const BUCKET = "rue-worker-state";
 const knownBlobs=new Set<string>();
-export type WorkerState = { agent?: AgentCheckpoint; retries: number; nextAttemptAt?: number; pipeline?: {
+export type WorkerState = { agent?: AgentCheckpoint; retries: number; nextAttemptAt?: number; budget?: RueBudget; pipeline?: {
   branch: string; baseSha: string; phase: "editing"|"preview_build"|"preview_check"|"preview_assess"|"publish"|"live_build"|"live_check"|"live_assess"|"rollback_build";
   result?: RunCodingAgentResult; attempts: number; findings?: string; paths?: string[]; evidence?: PageEvidence[];
-  deployment?: {id:string;url:string;state:string}; liveUrl?: string; rollbackSha?: string; started: number;
+  deployment?: {id:string;url:string;state:string}; publicAlias?: {origin:string;deploymentId:string}; aliasWaitStarted?: number; rollbackSha?: string; started: number;
 } };
 export async function loadWorkerState(id: string): Promise<WorkerState> {
   const root = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;

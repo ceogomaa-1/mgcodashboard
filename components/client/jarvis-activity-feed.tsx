@@ -15,6 +15,7 @@ export type RueRequest = {
   completed_at: string | null;
   phase?:string;
   verified?:boolean;
+  verifiedAt?: string | null;
   pipeline_version?:number;
 };
 
@@ -45,7 +46,10 @@ const PHASES: Record<string, [number, string]> = {
 };
 
 export function RueProgress({ request }: { request: RueRequest }) {
-  if (request.verified) return <p className="flex items-center gap-2 text-xs text-emerald-200"><CheckCircle2 size={15} /> Verified live on mobile and desktop</p>;
+  if (request.verified) return <div className="space-y-1">
+    <p className="flex items-center gap-2 text-xs text-emerald-200"><CheckCircle2 size={15} /> Verified on the public site at publish</p>
+    {request.verifiedAt && <time dateTime={request.verifiedAt} className="block pl-[23px] text-[11px] text-slate-400">{new Date(request.verifiedAt).toLocaleString()}</time>}
+  </div>;
   if (!isRueActive(request)) return <p role="status" className="text-xs text-slate-300">{request.summary || STATUS_META[request.status].label}</p>;
   const [stage, label] = request.phase === "rollback_build"
     ? [-1, "Restoring the previous website"]
@@ -172,7 +176,7 @@ export function RueActivityFeed({ requests, loading, error, refresh }: ReturnTyp
             {(request.verified || isRueActive(request) || request.summary) && <div className="mt-3"><RueProgress request={request} /></div>}
             <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-400/70">
               <span>{relativeTime(request.created_at)}</span>
-              {request.status === "failed" && <button disabled={!!retrying} onClick={() => retry(request.id)} className="rounded-md border border-white/15 px-2 py-1 text-sky-200 disabled:opacity-40">{retrying === request.id ? "Resuming…" : "Retry update"}</button>}
+              {request.status === "failed" && request.phase !== "budget" && <button disabled={!!retrying} onClick={() => retry(request.id)} className="rounded-md border border-white/15 px-2 py-1 text-sky-200 disabled:opacity-40">{retrying === request.id ? "Resuming…" : "Retry update"}</button>}
               {request.status==="deployed" && request.deployment_url ? (
                 <a
                   href={request.deployment_url}

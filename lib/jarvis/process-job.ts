@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { AgentPermanentError, AgentRetryableError } from "./retry";
+import { requireBudget, RueBudgetError } from "./budget";
 import { dispatchJarvisJob, loadWorkerState, saveWorkerState, type WorkerState } from "./checkpoint";
 import { readDashboardSettings } from "@/lib/client-controls-server";
 import { featureAllowed } from "@/lib/client-controls";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { runCodingAgent, AgentCannotCompleteError, AgentGuardrailError, type AgentAttachment } from "./agent";
-import { websiteDeployment, websiteProject, ensureWebsiteDeployment, ensurePreviewAccess, previewEnvironmentIssues, VercelAccessError } from "@/lib/vercel/api";
+import { websiteDeployment, websiteProject, publicWebsiteAlias, ensureWebsiteDeployment, ensurePreviewAccess, previewEnvironmentIssues, VercelAccessError } from "@/lib/vercel/api";
 import { createPreviewBranch, getBranchHeadSha, publishVerifiedCommit, restoreWebsiteTree } from "@/lib/github/api";
 import { downloadJarvisAttachmentBase64 } from "./storage";
 import { capturePage, assessEvidence, verifiedPaths, VerificationPageError } from "./verification";
@@ -42,18 +43,24 @@ export async function processJarvisJob(jobId: string): Promise<void> {
   };
   try {
     state = await loadWorkerState(jobId);
+    const budget = state.budget ??= { calls: 0, usd: 0, cachedInputTokens: 0 };
     const { data: job, error } = await supabaseAdmin.from("jarvis_change_requests").select("client_id,user_message,attachments,website_connection").eq("id",jobId).single();
     if (error || !job) throw new Error("Could not load website request.");
     connection = job.website_connection as Connection;
     if (!connection) throw new AgentGuardrailError("Missing assigned website.");
-    const { data: current } = await supabaseAdmin.from("client_website_connections").select("github_repo,github_branch,vercel_project_id,vercel_team_id,is_enabled").eq("client_id",job.client_id).maybeSingle();
+    const { data: current } = await supabaseAdmin.from("client_website_connections").select("github_repo,github_branch,vercel_project_id,vercel_team_id,website_url,is_enabled").eq("client_id",job.client_id).maybeSingle();
     const { data: client } = await supabaseAdmin.from("clients").select("industry").eq("id",job.client_id).single();
     const settings = await readDashboardSettings(job.client_id);
-    if (state.pipeline?.phase !== "rollback_build" && (!current?.is_enabled || !featureAllowed(settings,"rue",client?.industry) || (["github_repo","github_branch","vercel_project_id","vercel_team_id"] as const).some(key => current[key] !== connection![key]))) throw new AgentGuardrailError("Website access changed.");
+    if (state.pipeline?.phase !== "rollback_build" && (!current?.is_enabled || !featureAllowed(settings,"rue",client?.industry) || (["github_repo","github_branch","vercel_project_id","vercel_team_id"] as const).some(key => current[key] !== connection![key]) || (current.website_url || null) !== (connection.website_url || null))) throw new AgentGuardrailError("Website access changed.");
     const team = connection.vercel_team_id || undefined;
     const project = await websiteProject(connection.vercel_project_id, team);
     if (project.repo !== connection.github_repo || project.productionBranch !== connection.github_branch) throw new AgentGuardrailError("Assigned repository and production branch do not match the hosting project.");
+    const currentPublicAlias = async () => {
+      const websiteUrl = connection!.website_url || project.websiteUrl;
+      return websiteUrl ? publicWebsiteAlias(websiteUrl, connection!.vercel_project_id, team) : null;
+    };
     if (!state.pipeline) {
+      if (!await currentPublicAlias()) throw new PreviewConfigurationError("The assigned public website isn't connected to this hosting project.");
       const missing = await previewEnvironmentIssues(connection.vercel_project_id, `rue/${jobId}`, team);
       if (missing.length) throw new PreviewConfigurationError(`Preview settings missing: ${missing.join(", ")}`);
       await ensurePreviewAccess(connection.vercel_project_id,team);
@@ -73,6 +80,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
       await mark({ phase: "editing", agent_steps: state.agent?.step || 0 });
       await createPreviewBranch(connection.github_repo,p.branch,p.baseSha);
       const result = await runCodingAgent({
+        budget,
         requestId:`${jobId}-${p.attempts}`, checkpoint:state.agent,
         saveCheckpoint:async agent => { state.agent=agent; await saveWorkerState(jobId,state); await mark({agent_steps:agent.step}); },
         repo:connection.github_repo,branch:p.branch,clientMessage:job.user_message+(p.findings?`\nIndependent verification found the following issues. Correct them in the preview while preserving the original request:\n${p.findings}`:""),
@@ -96,31 +104,40 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         throw new AgentCannotCompleteError("Published deployment failed.");
       }
       if (deploy.state !== "READY") { await persist(10_000, true); return; }
+      const alias = production ? await currentPublicAlias() : null;
+      if (production && (project.productionId !== deploy.id || alias?.deploymentId !== deploy.id)) {
+        p.aliasWaitStarted ??= Date.now();
+        if (Date.now() - p.aliasWaitStarted > 5 * 60_000) throw new AgentCannotCompleteError("The public domain did not switch to the expected deployment.");
+        await persist(10_000, true);
+        return;
+      }
+      p.aliasWaitStarted = undefined;
       if (p.phase === "rollback_build") {
-        if (project.productionId !== deploy.id) { await persist(10_000, true); return; }
         await finish({status:"failed",phase:"restored",error_message:"The update did not pass its live checks. The previous website version has been restored; your request is saved for review."}); return;
       }
       p.deployment = deploy;
-      if (production) {
-        if (project.productionId !== deploy.id || !project.websiteUrl) { await persist(10_000, true); return; }
-        p.liveUrl = project.websiteUrl;
-        if(connection.website_url) {
-          const assigned=new URL(connection.website_url);
-          if(!project.aliases.includes(assigned.hostname))throw new AgentGuardrailError("The assigned public URL is not an alias of the verified deployment.");
-          p.liveUrl=assigned.origin;
-        }
-      }
+      p.publicAlias = alias || undefined;
       p.evidence = []; p.phase = production ? "live_check" : "preview_check";
       await persist(); return;
     }
+    if (p.phase === "live_check" || p.phase === "live_assess") {
+      if (project.productionId !== p.deployment?.id) throw new AgentGuardrailError("The live deployment changed during verification.");
+      const alias = await currentPublicAlias();
+      if (!alias || alias.deploymentId !== p.deployment?.id || alias.origin !== p.publicAlias?.origin) {
+        // Capture fresh browser evidence once the expected deployment is public again.
+        p.evidence = [];
+        p.phase = "live_build";
+        await persist();
+        return;
+      }
+    }
     if (p.phase === "preview_check" || p.phase === "live_check") {
       const live = p.phase === "live_check";
-      if (live && project.productionId !== p.deployment?.id) throw new AgentGuardrailError("The live deployment changed during verification.");
       const path = p.paths!.find(path => !p.evidence?.some(e=>e.path===path && e.viewport==="desktop"));
       if (path) {
         let evidence;
         try {
-          evidence = await capturePage({url:live?p.liveUrl!:p.deployment!.url,path,jobId,stage:`${live?"live":"preview"}-${p.attempts}`,bypass:live?undefined:project.bypass});
+          evidence = await capturePage({url:live?p.publicAlias!.origin:p.deployment!.url,path,jobId,stage:`${live?"live":"preview"}-${p.attempts}`,bypass:live?undefined:project.bypass});
         } catch (error) {
           if (!live && error instanceof VerificationPageError) {
             const missing = await previewEnvironmentIssues(connection.vercel_project_id, p.branch, team);
@@ -143,16 +160,28 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         if(!ref)throw new Error("Reference media is unavailable for verification.");
         references.push({name:attachment.name,...ref});
       }
-      const assessment = await assessEvidence(job.user_message,p.evidence||[],references);
+      const assessment = await assessEvidence(job.user_message, p.evidence || [], references, { budget, saveBeforeCall: () => saveWorkerState(jobId, state) });
       if (!assessment.passed) {
         if (p.phase === "preview_assess") { await repair(assessment.findings); return; }
         throw new AgentCannotCompleteError(assessment.findings);
       }
       if (p.phase === "preview_assess") { p.phase="publish"; await persist(); return; }
-      if (project.productionId !== p.deployment?.id || await getBranchHeadSha(connection.github_repo,connection.github_branch) !== p.result!.lastCommitSha) throw new AgentGuardrailError("The live version changed before verification completed.");
-      await finish({status:"deployed",phase:"verified",commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl,deployment_id:p.deployment!.id,deployment_url:p.liveUrl,
+      const [finalHead, finalProject, finalAlias] = await Promise.all([
+        getBranchHeadSha(connection.github_repo, connection.github_branch),
+        websiteProject(connection.vercel_project_id, team),
+        currentPublicAlias(),
+      ]);
+      if (finalHead !== p.result!.lastCommitSha || finalProject.productionId !== p.deployment?.id) throw new AgentGuardrailError("The live version changed before verification completed.");
+      if (!finalAlias || finalAlias.deploymentId !== p.deployment?.id || finalAlias.origin !== p.publicAlias?.origin) {
+        p.evidence = [];
+        p.phase = "live_build";
+        await persist();
+        return;
+      }
+      const checkedAt = new Date().toISOString();
+      await finish({status:"deployed",phase:"verified",commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl,deployment_id:p.deployment!.id,deployment_url:finalAlias.origin,
         summary:"Your update is live. Rue checked the requested changes in desktop and mobile browsers.",error_message:null,
-        verification:{sha:p.result!.lastCommitSha,deploymentId:p.deployment!.id,checkedAt:new Date().toISOString(),paths:p.paths,viewports:["mobile","desktop"],checked:assessment.checked,evidence:p.evidence?.map(e=>e.screenshot)}}); return;
+        verification:{sha:p.result!.lastCommitSha,deploymentId:p.deployment!.id,checkedAt,publicOrigin:finalAlias.origin,paths:p.paths,viewports:["mobile","desktop"],checked:assessment.checked,evidence:p.evidence?.map(e=>e.screenshot)}}); return;
     }
     if (p.phase === "publish") {
       const latest = await getBranchHeadSha(connection.github_repo, connection.github_branch);
@@ -163,6 +192,8 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         p.phase="preview_build"; p.evidence=[]; p.deployment=undefined; state.agent=undefined;
         await persist(); return;
       }
+      requireBudget(budget);
+      if (!await currentPublicAlias()) throw new PreviewConfigurationError("The assigned public website isn't connected to this hosting project.");
       await publishVerifiedCommit(connection.github_repo,connection.github_branch,p.baseSha,p.result!.lastCommitSha);
       p.phase="live_build";
       await mark({commit_sha:p.result!.lastCommitSha,commit_url:p.result!.lastCommitUrl});
@@ -173,7 +204,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     const detail = error instanceof Error ? error.message : "Unknown worker failure";
     console.error("Rue job needs recovery",jobId,detail);
     await mark({internal_error:detail.slice(0,20000)});
-    const confirmedFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VerificationPageError || error instanceof AgentPermanentError;
+    const confirmedFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VerificationPageError || error instanceof AgentPermanentError || error instanceof VercelAccessError;
     if (connection && p?.result && (confirmedFailure || state.retries >= 4) && ["publish","live_build","live_check","live_assess"].includes(p.phase)) {
       const head = await getBranchHeadSha(connection.github_repo,connection.github_branch);
       if (head === p.result.lastCommitSha) {
@@ -183,6 +214,10 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     }
     if (error instanceof PreviewConfigurationError) {
       await finish({status:"failed",error_message:"Rue’s preview connection needs a configuration fix from our team. Your request is saved; your live website has not been changed.",phase:"configuration"}); return;
+    }
+    if (error instanceof RueBudgetError) {
+      await finish({ status: "failed", phase: "budget", error_message: error.message });
+      return;
     }
     if (!(error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof AgentPermanentError || error instanceof VercelAccessError) && state.retries < 4) {
       state.retries++;

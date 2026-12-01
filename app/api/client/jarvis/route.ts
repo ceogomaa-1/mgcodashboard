@@ -264,7 +264,7 @@ async function handleChat(req: Request, claimed: (id:string,clientId:string)=>vo
         },
       }],
       tool_choice: { type: "auto", disable_parallel_tool_use: true },
-    }, 45_000, 2);
+    }, 45_000, { attempts: 2, cache: "history" });
   } catch (error) {
     console.error("Rue conversation provider unavailable", error instanceof Error ? error.message : "Request failed");
     return NextResponse.json({ error: "Your message is saved. Rue couldn't respond just yet. Please retry shortly." }, { status: 503 });
