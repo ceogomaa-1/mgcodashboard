@@ -45,8 +45,8 @@ test('website URLs and media paths reject unsafe values while supporting videos'
 });
 
 function agentHarness(t, responses, overrides={}) {
-  process.env.XAI_API_KEY='test'; const commits=[];
-  t.mock.method(global,'fetch',async()=>json({choices:[{message:{role:'assistant',tool_calls:responses.shift()}}]}));
+  process.env.ANTHROPIC_API_KEY='test'; const commits=[];
+  t.mock.method(global,'fetch',async()=>json({content:responses.shift().map(call=>({type:'tool_use',id:call.id,name:call.function.name,input:JSON.parse(call.function.arguments)})),stop_reason:'tool_use'}));
   const agent=loader({'@/lib/github/api':{
     getBranchHeadSha:async()=> 'base',getTree:async()=>[],getFile:async()=>null,
     toBase64:s=>Buffer.from(s).toString('base64'),fromBase64:s=>Buffer.from(s,'base64').toString(),
@@ -77,10 +77,11 @@ test('client website endpoint derives client ID from authentication and exposes 
 });
 
 test('Rue chat queues only a tool-requested edit and binds it to authenticated client connection',async t=>{
+  process.env.ANTHROPIC_API_KEY='test';
   const inserts=[], jobs=[]; let implement=false;
   const connection={client_id:'own-client',github_repo:'company/site',github_branch:'main',vercel_project_id:'project',vercel_team_id:'team',is_enabled:true};
   const db={rpc:async()=>({data:true}),from:table=>({select(){return this},eq(){return this},neq(){return this},order(){return this},limit:async()=>({data:[]}),update(){return this},then(resolve){return Promise.resolve({error:null}).then(resolve)},maybeSingle:async()=>({data:table==='client_website_connections'?connection:null,error:null}),insert:async row=>{inserts.push(row);return {error:null}}})};
-  t.mock.method(global,'fetch',async()=>json(implement?{output:[{type:'function_call',name:'queue_website_change',arguments:JSON.stringify({request:'Make the hero background blue'})}]}:{output_text:'What would you like to know?'}));
+  t.mock.method(global,'fetch',async()=>json(implement?{content:[{type:'tool_use',id:'toolu_queue',name:'queue_website_change',input:{request:'Make the hero background blue',attachmentNames:[]}}],stop_reason:'tool_use'}:{content:[{type:'text',text:'What would you like to know?'}],stop_reason:'end_turn'}));
   const route=loader({'next/server':{NextResponse:require('next/server').NextResponse,after:fn=>jobs.push(fn)},'@/lib/client-controls-server':{requireClientFeature:async()=>({ok:true,client:{id:'own-client',industry:'Other'}})},'@/lib/supabase/admin':{supabaseAdmin:db},'@/lib/jarvis/storage':{BUCKET:'jarvis-attachments'},'@/lib/jarvis/process-job':{processJarvisJob:async()=>{}},'@/lib/jarvis/rate-limit':{hasActiveJarvisJob:async()=>false,underDailyJarvisLimit:async()=>true,allowJarvisAutomationCall:()=>true}})('app/api/client/jarvis/route.ts');
   const request=message=>{const form=new FormData();form.set('message',message);form.set('clientId','other-client');return new Request('https://dashboard/api/client/jarvis',{method:'POST',body:form});};
   let res=await route.POST(request('What colors are on my website?'));assert.equal(res.status,200);assert.equal(inserts.length,0);

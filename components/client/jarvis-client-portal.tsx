@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import { RueActivityFeed } from "@/components/client/jarvis-activity-feed";
+import { isRueActive, RueActivityFeed, RueProgress, useRueRequests } from "@/components/client/jarvis-activity-feed";
 
 type RueMessage = {
   id: string;
@@ -22,6 +22,7 @@ type RueMessage = {
   content: string;
   files?: string[];
   automationStatus?: string;
+  requestId?: string;
 };
 
 type RueClientPortalProps = {
@@ -61,9 +62,17 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
         "Hi, I am Rue. Tell me what you want changed on your website, including text, colors, sections, pages, photos, videos, menu prices, or hours. Attach images, MP4/WebM/MOV videos, or reference documents (up to 25 MB each).",
     },
   ]);
-  const [sending, setSending] = useState(false);
+  const [sendStage, setSendStage] = useState<"uploading" | "responding" | null>(null);
+  const sending = sendStage !== null;
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"chat" | "activity">("chat");
+  const [trackingId, setTrackingId] = useState<string>();
+  const activity = useRueRequests(open, trackingId);
+  const trackedUpdate = activity.requests.find(request => request.id === trackingId) || activity.requests.find(isRueActive);
+  const chatEnd = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (view === "chat" && (sending || trackingId)) chatEnd.current?.scrollIntoView({ block: "nearest" });
+  }, [view, sending, trackingId, messages.length]);
   const pending=useRef<{id:string;message:string;uploads:{name:string;path:string}[]}|null>(null);
   const [historyBefore,setHistoryBefore]=useState<string|null>(null);
   const [historyLoading,setHistoryLoading]=useState(false);
@@ -133,21 +142,12 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
     setInput("");
     setFiles([]);
     setError(null);
-    setSending(true);
+    setSendStage(localFiles.length ? "uploading" : "responding");
 
     try {
       const body = new FormData();
       body.append("message", message);
       body.append("requestId",userMessage.id);
-      body.append(
-        "history",
-        JSON.stringify(
-          messages
-            .filter((item) => item.id !== "welcome")
-            .slice(-8)
-            .map((item) => ({ role: item.role, content: item.content }))
-        )
-      );
       const uploads = pending.current!.uploads;
       const supabase = createClient();
       for (const file of localFiles) {
@@ -163,12 +163,18 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
       try{sessionStorage.setItem(`rue-pending-${client.id}`,JSON.stringify(pending.current));}catch{}
       body.append("uploads", JSON.stringify(uploads));
 
+      setSendStage("responding");
       const res = await fetch("/api/client/jarvis", {
         method: "POST",
         body,
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error || "Rue could not process that request.");
+      if (!res.ok) {
+        const message = [400, 409, 429].includes(res.status) && typeof json.error === "string"
+          ? json.error
+          : "I couldn't finish responding just yet. Your message is ready to retry.";
+        throw new Error(message);
+      }
 
       setMessages((prev) => [
         ...prev.filter(m=>m.id!==userMessage.id+"-reply"),
@@ -177,16 +183,20 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
           role: "assistant",
           content: String(json?.reply || "Your message is saved. Check Activity for the update's progress."),
           automationStatus: json?.automation?.status,
+          requestId: json?.automation?.requestId,
         },
       ]);
+      if (json?.automation?.requestId) {
+        setTrackingId(json.automation.requestId);
+        activity.refresh();
+      }
       pending.current=null;try{sessionStorage.removeItem(`rue-pending-${client.id}`);}catch{}
-    } catch {
-      const messageText = "I couldn't finish responding just yet. Your message is ready to retry. Check that attachments are under 25 MB each.";
-      setError(messageText);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Your message is ready to retry.");
       setInput(message);
       setFiles(localFiles);
     } finally {
-      setSending(false);
+      setSendStage(null);
     }
   }
 
@@ -254,7 +264,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
             </div>
 
             {view === "activity" ? (
-              <RueActivityFeed />
+              <RueActivityFeed {...activity} />
             ) : (
               <>
                 <div className="max-h-[54vh] space-y-3 overflow-y-auto px-4 py-4">
@@ -294,11 +304,15 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
                     </div>
                   ))}
                   {sending ? (
-                    <div className="flex max-w-[88%] items-center gap-2 rounded-[1.1rem] bg-white/[0.06] px-3.5 py-3 text-sm text-slate-200">
-                      <Loader2 className="h-4 w-4 animate-spin text-cyan-200" />
-                      Rue is reading the request...
+                    <div role="status" className="flex max-w-[88%] items-center gap-2 rounded-[1.1rem] bg-white/[0.06] px-3.5 py-3 text-sm text-slate-200">
+                      <Loader2 className="h-4 w-4 motion-safe:animate-spin text-cyan-200" aria-hidden="true" />
+                      {sendStage === "uploading" ? "Uploading your attachments…" : "Rue is reading your request…"}
                     </div>
                   ) : null}
+                  {(trackedUpdate || (trackingId && !activity.error)) && <div className="rounded-[1.1rem] border border-cyan-200/15 bg-cyan-300/[.06] px-3.5 py-3">
+                    {trackedUpdate ? <RueProgress request={trackedUpdate} /> : <p role="status" className="text-xs text-cyan-100">Request saved. Loading progress…</p>}
+                  </div>}
+                  <div ref={chatEnd} />
                 </div>
 
                 {error ? (
@@ -365,7 +379,7 @@ export function RueClientPortal({ client, integration }: RueClientPortalProps) {
                   className="rounded-xl bg-cyan-400 px-3 py-2 text-slate-950 transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-45"
                   aria-label="Send message"
                 >
-                  {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {sending ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Send className="h-4 w-4" />}
                 </button>
               </div>
               <div className="mt-2 px-1 text-[11px] text-slate-400/70">

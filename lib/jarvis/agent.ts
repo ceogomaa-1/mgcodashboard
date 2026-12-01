@@ -1,5 +1,5 @@
 // lib/jarvis/agent.ts
-// The Rue coding agent: a tool-calling loop against xAI's agentic coding model,
+// The Rue coding agent: a tool-calling loop against Claude,
 // with tools backed directly by the GitHub REST API (no clone, no disk). This is
 // the piece that actually turns a client's plain-English request into a real commit.
 
@@ -17,7 +17,8 @@ import {
   MAX_SEARCH_FILES_SCANNED,
 } from "@/lib/jarvis/guardrails";
 
-import { agentCompletion, AgentRetryableError } from "@/lib/jarvis/retry";
+import { AgentRetryableError } from "@/lib/jarvis/retry";
+import { claudeText, requestClaude, type ClaudeBlock, type ClaudeMessage } from "@/lib/jarvis/claude";
 
 export class AgentGuardrailError extends Error {}
 export class AgentCannotCompleteError extends Error {}
@@ -53,6 +54,7 @@ type ChatMessage = {
   content?: string | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
+  claudeContent?: ClaudeBlock[];
 };
 
 export type AgentCheckpoint = { baseSha: string; staged: [string, string | null][]; messages: ChatMessage[]; step: number; verificationPaths?:string[]; result?: RunCodingAgentResult };
@@ -212,11 +214,33 @@ function buildSystemPrompt(input: RunCodingAgentInput) {
   ].join("\n");
 }
 
-export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCodingAgentResult> {
-  const apiKey = process.env.XAI_API_KEY;
-  if (!apiKey) throw new Error("Missing XAI_API_KEY.");
-  const model = process.env.XAI_JARVIS_AGENT_MODEL || "grok-4.3";
+// Keep stored turns provider-neutral so jobs started before the upgrade resume.
+function claudeTranscript(history: ChatMessage[]): ClaudeMessage[] {
+  const messages: ClaudeMessage[] = [];
+  for (let i = 0; i < history.length; i++) {
+    const turn = history[i];
+    if (turn.role === "user") messages.push({ role: "user", content: turn.content || "Continue the website update." });
+    if (turn.role !== "assistant") continue;
+    const blocks: ClaudeBlock[] = turn.claudeContent || (turn.content ? [{ type: "text", text: turn.content }] : []);
+    const results = new Map<string, string>();
+    while (history[i + 1]?.role === "tool") {
+      const result = history[++i];
+      if (result.tool_call_id) results.set(result.tool_call_id, result.content || "No output.");
+    }
+    const toolResults: ClaudeBlock[] = [];
+    for (const call of turn.tool_calls || []) {
+      let args: Record<string, unknown> = {};
+      try { args = JSON.parse(call.function.arguments); } catch { /* Legacy response had invalid arguments. */ }
+      if (!turn.claudeContent) blocks.push({ type: "tool_use", id: call.id, name: call.function.name, input: args });
+      toolResults.push({ type: "tool_result", tool_use_id: call.id, content: results.get(call.id) || "This operation was interrupted. Inspect saved changes before continuing." });
+    }
+    if (blocks.length) messages.push({ role: "assistant", content: blocks });
+    if (toolResults.length) messages.push({ role: "user", content: toolResults });
+  }
+  return messages;
+}
 
+export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCodingAgentResult> {
   const { repo, branch } = input;
   if (input.checkpoint?.result) return input.checkpoint.result;
   const currentHead = await getBranchHeadSha(repo, branch);
@@ -363,10 +387,21 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
   for (let step = input.checkpoint?.step || 0; step < MAX_AGENT_STEPS; step++) {
     await save(step);
     if (Date.now() > deadline - 65_000) throw new AgentRetryableError("Rue is continuing your update from saved progress.", 1000);
-    const json = await agentCompletion({ model, messages, tools: TOOLS, tool_choice: "auto", max_tokens: 6000 }, apiKey, deadline - Date.now());
-
-    const assistantMessage = json.choices?.[0]?.message;
-    if (!assistantMessage) throw new Error("xAI agent returned no message.");
+    const blocks = await requestClaude({
+      system: buildSystemPrompt(input),
+      messages: claudeTranscript(messages),
+      tools: TOOLS.map(({ function: tool }) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })),
+      tool_choice: { type: "auto" },
+      max_tokens: 10_000,
+    }, deadline - Date.now());
+    const assistantMessage: ChatMessage = {
+      role: "assistant",
+      content: claudeText(blocks),
+      claudeContent: blocks,
+      tool_calls: blocks.flatMap(block => block.type === "tool_use"
+        ? [{ id: block.id, type: "function", function: { name: block.name, arguments: JSON.stringify(block.input) } }]
+        : []),
+    };
 
     messages.push(assistantMessage);
 
@@ -380,7 +415,8 @@ export async function runCodingAgent(input: RunCodingAgentInput): Promise<RunCod
       continue;
     }
 
-    for (const call of toolCalls) {
+    // Finish after other tools in the same response have staged their changes.
+    for (const call of [...toolCalls.filter(call => call.function.name !== "done"), ...toolCalls.filter(call => call.function.name === "done")]) {
       let args: Record<string, unknown> = {};
       try {
         args = JSON.parse(call.function.arguments || "{}");

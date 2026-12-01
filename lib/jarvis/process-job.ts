@@ -27,13 +27,14 @@ export async function processJarvisJob(jobId: string): Promise<void> {
   };
   let state: WorkerState = { retries: 0 };
   let connection: Connection | null = null;
-  const persist = async (delay = 0) => {
+  const persist = async (delay = 0, wakeAfterDelay = false) => {
     if (!delay) state.retries = 0;
     await saveWorkerState(jobId, state);
     await mark({ phase: state.pipeline?.phase || "editing", next_attempt_at: new Date(Date.now()+delay).toISOString(), lease_until: null, lease_token: null });
     // Continue ready phases immediately. The scheduler remains the fallback if
     // dispatch fails or the phase deliberately waits for a deployment/provider.
-    if (!delay) await dispatchJarvisJob(jobId).catch(error => console.warn("Rue continuation deferred", jobId, error instanceof Error ? error.message : "Dispatch unavailable"));
+    if (wakeAfterDelay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (!delay || wakeAfterDelay) await dispatchJarvisJob(jobId).catch(error => console.warn("Rue continuation deferred", jobId, error instanceof Error ? error.message : "Dispatch unavailable"));
   };
   const finish = async (patch: Record<string, unknown>) => {
     await saveWorkerState(jobId,state);
@@ -69,6 +70,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     };
     const attachments = (job.attachments || []) as (AgentAttachment & {storagePath?:string})[];
     if (p.phase === "editing") {
+      await mark({ phase: "editing", agent_steps: state.agent?.step || 0 });
       await createPreviewBranch(connection.github_repo,p.branch,p.baseSha);
       const result = await runCodingAgent({
         requestId:`${jobId}-${p.attempts}`, checkpoint:state.agent,
@@ -93,14 +95,14 @@ export async function processJarvisJob(jobId: string): Promise<void> {
         if (!production) { await repair("The preview did not build successfully. Inspect and correct the changed files for compilation, imports and syntax errors."); return; }
         throw new AgentCannotCompleteError("Published deployment failed.");
       }
-      if (deploy.state !== "READY") { await persist(30_000); return; }
+      if (deploy.state !== "READY") { await persist(10_000, true); return; }
       if (p.phase === "rollback_build") {
-        if (project.productionId !== deploy.id) { await persist(30_000); return; }
+        if (project.productionId !== deploy.id) { await persist(10_000, true); return; }
         await finish({status:"failed",phase:"restored",error_message:"The update did not pass its live checks. The previous website version has been restored; your request is saved for review."}); return;
       }
       p.deployment = deploy;
       if (production) {
-        if (project.productionId !== deploy.id || !project.websiteUrl) { await persist(30_000); return; }
+        if (project.productionId !== deploy.id || !project.websiteUrl) { await persist(10_000, true); return; }
         p.liveUrl = project.websiteUrl;
         if(connection.website_url) {
           const assigned=new URL(connection.website_url);

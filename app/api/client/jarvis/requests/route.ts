@@ -8,10 +8,10 @@ export const runtime="nodejs";
 export async function GET() {
   const auth=await requireClientFeature("rue");
   if(!auth.ok)return NextResponse.json({error:"Please sign in to view your updates."},{status:auth.status});
-  const {data,error}=await supabaseAdmin.from("jarvis_change_requests").select("id,user_message,status,phase,pipeline_version,verification,deployment_url,created_at,completed_at").eq("client_id",auth.client.id).order("created_at",{ascending:false}).limit(50);
+  const {data,error}=await supabaseAdmin.from("jarvis_change_requests").select("id,user_message,status,phase,agent_steps,pipeline_version,verification,deployment_url,created_at,completed_at").eq("client_id",auth.client.id).order("created_at",{ascending:false}).limit(50);
   if(error)return NextResponse.json({error:"Your updates are temporarily unavailable. Please try again."},{status:503});
   const requests=(data||[]).map(({verification,...row})=>({...row,verified:row.status==="deployed" && row.pipeline_version===2 && Boolean(verification?.checkedAt),deployment_url:row.status==="deployed"?row.deployment_url:null,summary:row.status==="failed"?(row.phase==="restored"?"The update did not pass live checks. Your previous website version was restored.":"Your update needs our team's attention. Your request and progress are saved."):null}));
-  return NextResponse.json({requests});
+  return NextResponse.json({requests}, {headers:{"Cache-Control":"private, no-store"}});
 }
 export async function POST(req:Request) {
   const auth=await requireClientFeature("rue");

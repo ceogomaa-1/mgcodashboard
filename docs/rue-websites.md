@@ -7,7 +7,7 @@ TechOps assigns a site through Clients > Edit > Rue Website Connection. Choose t
 - Apply `20260927000100_rue_website_url.sql`. It adds the website URL and job connection snapshot and prevents duplicate website assignments or multiple active jobs per client. Applied to production project `hncjufossxegrxmqnamz` through its authenticated SQL Editor.
 - Provision `20260928000100_rue_worker_storage.sql` in new environments. Its private bucket configuration was applied to production through the Storage admin API. No client storage policies are added. A real authenticated client read-denial check passed.
 - Configure `GITHUB_TOKEN`, optional owner filter `GITHUB_ORG`, `VERCEL_API_TOKEN`, and `VERCEL_TEAM_ID`. The current account exposes 36 GitHub repositories and 34 Vercel projects, including the gallery. Production and preview credentials were updated without logging or committing keys.
-- Keep `XAI_API_KEY`; chat and the editing agent default to `grok-4.3`. Override with `XAI_JARVIS_MODEL` and `XAI_JARVIS_AGENT_MODEL` only with models available to that API key.
+- Set `ANTHROPIC_API_KEY` as a server secret for each deployed environment that runs Rue. Chat, website editing and visual verification use `claude-sonnet-5-5`.
 - Configure `JARVIS_INTERNAL_SECRET`. `RUE_WORKER_ORIGIN` defaults to `https://www.mgcodashboard.com`; set it explicitly in isolated environments.
 - Deploy from the linked mgcodashboard project. Local environment edits do not update deployed environment variables.
 

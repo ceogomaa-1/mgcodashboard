@@ -26,27 +26,30 @@ test('wrapped Supabase missing-object responses are distinguished from permissio
 });
 
 test('provider backpressure preserves Retry-After; permanent failures are not retried', async () => {
-  const {agentCompletion, AgentRetryableError, AgentPermanentError, retryDelay} = loader()('lib/jarvis/retry.ts');
+  const load = loader();
+  const {AgentRetryableError, AgentPermanentError, retryDelay} = load('lib/jarvis/retry.ts');
+  process.env.ANTHROPIC_API_KEY='test';
+  const {requestClaude}=load('lib/jarvis/claude.ts');
   assert.equal(retryDelay('30'),30000);
   assert.equal(retryDelay(new Date(90000).toUTCString(),30000),60000);
   const before=global.fetch;
   try {
     global.fetch=async()=>new Response('{}',{status:429,headers:{'retry-after':'35'}});
-    await assert.rejects(agentCompletion({},'test',1000),e=>e instanceof AgentRetryableError && e.retryAfterMs===35000);
+    await assert.rejects(requestClaude({},1000),e=>e instanceof AgentRetryableError && e.retryAfterMs===35000);
     global.fetch=async()=>new Response('{}',{status:401});
-    await assert.rejects(agentCompletion({},'test',1000),e=>e instanceof AgentPermanentError && e.message.includes('401'));
+    await assert.rejects(requestClaude({},1000),e=>e instanceof AgentPermanentError && e.message.includes('401'));
     global.fetch=async()=>{throw new DOMException('timeout','TimeoutError')};
-    await assert.rejects(agentCompletion({},'test',1000),AgentRetryableError);
+    await assert.rejects(requestClaude({},1000),AgentRetryableError);
   } finally {global.fetch=before;}
 });
 
 test('agent resumes staged files after a 429 without redoing or publishing partial changes',async()=>{
-  process.env.XAI_API_KEY='test';
+  process.env.ANTHROPIC_API_KEY='test';
   const before=global.fetch;let checkpoint, calls=0, commits=0;
   const github={getBranchHeadSha:async()=> 'base',getTree:async()=>[{path:'index.html',type:'blob',size:20}],getFile:async()=>({size:20,contentBase64:Buffer.from('<h1>Old</h1>').toString('base64')}),toBase64:s=>Buffer.from(s).toString('base64'),fromBase64:s=>Buffer.from(s,'base64').toString(),commitFiles:async(r,b,base,files)=>{commits++;assert.equal(base,'base');assert.equal(Buffer.from(files[0].contentBase64,'base64').toString(),'<h1>New</h1>');return {commitSha:'done',commitUrl:'url'}}};
   const {runCodingAgent}=loader({'@/lib/github/api':github})('lib/jarvis/agent.ts');
-  const tool=(name,args)=>new Response(JSON.stringify({choices:[{message:{role:'assistant',tool_calls:[{id:'tool'+calls,type:'function',function:{name,arguments:JSON.stringify(args)}}]}}]}));
-  global.fetch=async()=>{calls++;if(calls===1)return tool('write_file',{path:'index.html',content:'<h1>New</h1>',message:'edit'});if(calls===2)return new Response('{}',{status:429});return tool('done',{summary:'Updated heading'});};
+  const tool=(name,args)=>new Response(JSON.stringify({content:[{type:'tool_use',id:'tool'+calls,name,input:args}],stop_reason:'tool_use'}));
+  global.fetch=async(url,options)=>{assert.equal(url,'https://api.anthropic.com/v1/messages');const body=JSON.parse(options.body);assert.equal(body.model,'claude-sonnet-5-5');calls++;if(calls===3)assert.deepEqual(body.messages.at(-1).content.map(b=>b.type),['tool_result']);if(calls===1)return tool('write_file',{path:'index.html',content:'<h1>New</h1>',message:'edit'});if(calls===2)return new Response('{}',{status:429});return tool('done',{summary:'Updated heading'});};
   const input={repo:'owner/site',branch:'main',clientMessage:'Change heading',isRestaurant:false,attachments:[],resolveAttachment:async()=>null,saveCheckpoint:async c=>{checkpoint=structuredClone(c)}};
   try {
     await assert.rejects(runCodingAgent(input),e=>e.constructor.name==='AgentRetryableError');
