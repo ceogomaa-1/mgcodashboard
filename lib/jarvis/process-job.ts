@@ -173,7 +173,7 @@ export async function processJarvisJob(jobId: string): Promise<void> {
     const detail = error instanceof Error ? error.message : "Unknown worker failure";
     console.error("Rue job needs recovery",jobId,detail);
     await mark({internal_error:detail.slice(0,20000)});
-    const confirmedFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VerificationPageError;
+    const confirmedFailure = error instanceof AgentCannotCompleteError || error instanceof AgentGuardrailError || error instanceof VerificationPageError || error instanceof AgentPermanentError;
     if (connection && p?.result && (confirmedFailure || state.retries >= 4) && ["publish","live_build","live_check","live_assess"].includes(p.phase)) {
       const head = await getBranchHeadSha(connection.github_repo,connection.github_branch);
       if (head === p.result.lastCommitSha) {
