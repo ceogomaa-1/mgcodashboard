@@ -100,7 +100,6 @@ type WeeklyReport = {
     highlights?: string[];
   } | null;
 };
-type ClientReport = { id: string; file_name: string; created_at: string; download_url: string | null };
 
 type Reservation = {
   id: string;
@@ -430,8 +429,6 @@ export default function ClientDashboardPage() {
   const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
   const [weeklyLoading, setWeeklyLoading] = useState(false);
   const [weeklyError, setWeeklyError] = useState<string | null>(null);
-  const [clientReports, setClientReports] = useState<ClientReport[]>([]);
-  const [clientReportsError, setClientReportsError] = useState<string | null>(null);
 
   // Restaurant state
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -461,7 +458,9 @@ export default function ClientDashboardPage() {
   const clientId = client?.id || "";
   const isRestaurantClient = (client?.industry || "").trim().toLowerCase() === "restaurant";
   const view = useClientView();
-  const { data: workspace, allowed, refresh: refreshAccess } = useClientAccess();
+  const { data: workspace, reportFeed, allowed, refresh: refreshAccess } = useClientAccess();
+  const clientReports = reportFeed?.reports ?? [];
+  const clientReportsError = reportFeed?.error;
   useEffect(() => {
     const home = clientHome(client?.industry);
     if (client && workspace && !workspace.settings.frozen && (!featureForPath(home) || allowed(featureForPath(home)!)) && home !== "/client/dashboard" && !window.location.hash) router.replace(home);
@@ -590,20 +589,6 @@ export default function ClientDashboardPage() {
     }
   }
 
-  async function refreshClientReports(cid: string) {
-    if (!cid) return;
-    setClientReportsError(null);
-    try {
-      const res = await fetch("/api/client/reports", { cache: "no-store" });
-      const json = res.ok ? await res.json() : null;
-      if (!res.ok) throw new Error((await res.text()) || `Failed (${res.status})`);
-      setClientReports(Array.isArray(json?.reports) ? json.reports : []);
-    } catch (e: unknown) {
-      setClientReports([]);
-      setClientReportsError("Your shared files could not be loaded. Please refresh to try again.");
-    }
-  }
-
   async function refreshReservations(date?: string) {
     setResLoading(true);
     setResError(null);
@@ -676,8 +661,8 @@ export default function ClientDashboardPage() {
     setIntegration(workspace.integration);
     setLoading(false);
     const cid = workspace.client.id;
-    if (allowed("reports")) { void refreshWeeklyAnalysis(cid); void refreshClientReports(cid); }
-    else { setClientReports([]); setWeeklyReport(null); }
+    if (allowed("reports")) void refreshWeeklyAnalysis(cid);
+    else setWeeklyReport(null);
     if (allowed("voice")) void refreshVoiceAgent();
     if (allowed("support")) void refreshFeedbackHistory();
     if (allowed("calendar") && workspace.integration.google_calendar_connected) void refreshCalendar(cid);
@@ -784,7 +769,7 @@ export default function ClientDashboardPage() {
   const refreshView = () => {
     if (view === "calendar") return refreshCalendar(clientId);
     if (view === "voice") return refreshVoiceAgent();
-    if (view === "reports") return Promise.all([refreshWeeklyAnalysis(clientId), refreshClientReports(clientId)]);
+    if (view === "reports") return refreshAccess();
     if (view === "support") return refreshFeedbackHistory();
     if (view === "smart-menu") return Promise.all([refreshSiteStats(), refreshMenuClickStats()]);
     if (view === "reservations") return refreshReservations(resFilterDate || undefined);
@@ -1132,7 +1117,7 @@ export default function ClientDashboardPage() {
                 })}</div> : null}
                 <ClientCard title="Shared files" extra={<span className="client-faint text-[12px]">{clientReports.length} file{clientReports.length === 1 ? "" : "s"}</span>}>
                   {clientReportsError ? <div className="client-notice bad">{clientReportsError}</div> : null}
-                  {clientReports.length ? <div className="client-list">{clientReports.map(report => <div key={report.id} className="client-row"><div className="flex min-w-0 items-center gap-3"><span className="client-chip-icon !text-[#f0c29c]"><FileText size={13} /></span><div className="min-w-0"><div className="truncate text-[13px]">{report.file_name}</div><div className="client-faint text-[11.5px]">{new Date(report.created_at).toLocaleDateString()}</div></div></div>{report.download_url ? <a href={report.download_url} target="_blank" rel="noreferrer" className="client-mini-button"><Download className="h-3 w-3" />Download</a> : <span className="client-faint text-xs">Unavailable</span>}</div>)}</div> : !clientReportsError ? <div className="client-empty">No files shared yet.</div> : null}
+                  {clientReports.length ? <div className="client-list">{clientReports.map(report => <div key={report.id} className="client-row"><div className="flex min-w-0 items-center gap-3"><span className="client-chip-icon !text-[#f0c29c]"><FileText size={13} /></span><div className="min-w-0"><div className="truncate text-[13px]">{report.file_name}</div><div className="client-faint text-[11.5px]">{new Date(report.created_at).toLocaleDateString()}</div></div></div>{report.download_url ? <a href={report.download_url} target="_blank" rel="noreferrer" className="client-mini-button"><Download className="h-3 w-3" />Download</a> : <span className="client-faint text-xs">Unavailable</span>}</div>)}</div> : !clientReportsError ? <div className="client-empty">{reportFeed ? "No files shared yet." : "Loading shared files…"} </div> : null}
                 </ClientCard>
               </ClientReveal>
             </section>

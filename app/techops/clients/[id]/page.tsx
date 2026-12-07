@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { REPORT_BUCKET, REPORT_SIZE_LIMIT, reportAccept, reportMimeType } from '@/lib/client-report-files';
 import { ClientDashboardControls } from '@/components/techops/client-dashboard-controls';
 import { useParams, useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -166,6 +167,8 @@ export default function TechOpsClientDetails() {
   const [weeklyFile, setWeeklyFile] = useState<File | null>(null);
   const [clientReports, setClientReports] = useState<ClientReport[]>([]);
   const [reportFiles, setReportFiles] = useState<File[]>([]);
+  const reportInput = useRef<HTMLInputElement>(null);
+  const storedUploads = useRef(new WeakMap<File, string>());
   const [reportsMsg, setReportsMsg] = useState<string | null>(null);
   const [uploadingReports, setUploadingReports] = useState(false);
 
@@ -362,36 +365,46 @@ export default function TechOpsClientDetails() {
   };
 
   const uploadClientReports = async () => {
-    if (!reportFiles.length) {
-      setReportsMsg('Please select at least one PDF/image file.');
+    const invalid = reportFiles.find(file => !reportMimeType(file.name, file.type) || file.size < 1 || file.size > REPORT_SIZE_LIMIT);
+    if (!reportFiles.length || invalid) {
+      setReportsMsg(invalid ? `Check the format and size of ${invalid.name}. Files must be nonempty and at most 25 MB.` : 'Choose at least one file.');
       return;
     }
-
     setUploadingReports(true);
     setReportsMsg(null);
+    let shared = 0;
     try {
-      const body = new FormData();
       for (const file of reportFiles) {
-        body.append('files', file);
+        const request = async (action: 'prepare' | 'complete', id?: string) => {
+          const res = await fetch(`/api/techops/clients/${clientId}/reports/upload`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, id, name: file.name, size: file.size, type: file.type }),
+          });
+          const result = await res.json();
+          if (!res.ok) throw new Error(result.error || 'Could not share file.');
+          return result;
+        };
+        let id = storedUploads.current.get(file);
+        if (!id) {
+          const ticket = await request('prepare');
+          const blob = file.slice(0, file.size, reportMimeType(file.name, file.type)!);
+          const upload = await supabase.storage.from(REPORT_BUCKET).uploadToSignedUrl(ticket.path, ticket.token, blob);
+          if (upload.error) throw new Error(upload.error.message);
+          id = ticket.id as string;
+          storedUploads.current.set(file, id);
+        }
+        await request('complete', id);
+        shared++;
       }
-
-      const res = await fetch(`/api/techops/clients/${clientId}/reports`, {
-        method: 'POST',
-        body,
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setReportsMsg(json?.error || 'Upload failed.');
-        setUploadingReports(false);
-        return;
-      }
-      setReportsMsg('Files uploaded successfully.');
-      setReportFiles([]);
-      await loadClientReports();
-    } catch (e: unknown) {
-      setReportsMsg(e instanceof Error ? e.message : 'Upload failed.');
+      setReportsMsg(`Shared ${shared} file${shared === 1 ? '' : 's'} with this client.`);
+    } catch (error) {
+      setReportsMsg(`${shared} of ${reportFiles.length} files shared. ${error instanceof Error ? error.message : 'Upload failed.'} Retry the remaining files.`);
+    } finally {
+      setReportFiles(reportFiles.slice(shared));
+      if (shared === reportFiles.length && reportInput.current) reportInput.current.value = '';
+      if (shared) await loadClientReports();
+      setUploadingReports(false);
     }
-    setUploadingReports(false);
   };
 
   // Overlay the ElevenLabs assignment onto the client.integrations object.
@@ -1004,10 +1017,13 @@ export default function TechOpsClientDetails() {
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <div className="text-xs text-white/60 mb-1">Files (PDF or images)</div>
+                <label htmlFor="client-report-files" className="block text-xs text-white/60 mb-1">CSV, PDF or images (PNG, JPEG, WebP, GIF)</label>
                 <input
                   type="file"
-                  accept="application/pdf,image/*,.pdf,.png,.jpg,.jpeg,.webp,.gif"
+                  id="client-report-files"
+                  ref={reportInput}
+                  accept={reportAccept}
+                  disabled={uploadingReports}
                   multiple
                   className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white file:mr-3 file:rounded-md file:border-0 file:bg-emerald-500 file:px-3 file:py-1 file:text-white"
                   onChange={(e) => setReportFiles(Array.from(e.target.files || []))}
@@ -1021,9 +1037,9 @@ export default function TechOpsClientDetails() {
             </div>
 
             <div className="text-sm text-white/70">
-              Clients will immediately see uploaded reports in their dashboard and can download them.
+              Up to 25 MB per file. Shared files appear in this client’s Reports &amp; files and notification inbox when reports are enabled.
             </div>
-            {reportsMsg ? <div className="text-sm text-white/70">{reportsMsg}</div> : null}
+            {reportsMsg ? <div role="status" className="text-sm text-white/70">{reportsMsg}</div> : null}
 
             <div className="rounded-xl border border-white/10 bg-black/20">
               <div className="grid grid-cols-12 px-3 py-2 text-xs uppercase tracking-wide text-white/50">

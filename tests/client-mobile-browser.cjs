@@ -11,6 +11,7 @@ const { defaultFeatures } = require('./load-ts.cjs')()('lib/client-controls.ts')
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     context.setDefaultTimeout(10000);
     await context.addCookies([{ name: 'sb-hncjufossxegrxmqnamz-client-auth-token', value: 'base64-' + Buffer.from(JSON.stringify(fixture.session(fixture.clientUser))).toString('base64url'), domain: 'localhost', path: '/' }]);
+    let newFile = false;
     let industry = 'Restaurant', failed = false, report = true, features = { ...defaultFeatures, billing: true }, reads = 0;
     const requests = [];
     await context.route('**/*', async route => {
@@ -24,7 +25,7 @@ const { defaultFeatures } = require('./load-ts.cjs')()('lib/client-controls.ts')
       if (url.hostname !== 'localhost') return route.abort();
       if (url.pathname === '/api/client/workspace') return json({ client: { id: fixture.clientUser.id, business_name: 'Mobile verification workspace', owner_email: fixture.clientUser.email, industry, status: 'Active' }, integration: { google_calendar_connected: false, retell_connected: false, restaurant_menu_url: 'https://example.invalid/menu' }, settings: { features, frozen: false, revision: 0 } });
       if (url.pathname === '/api/client/weekly-analysis') { reads++; return failed ? json({ error: 'test outage' }, 503) : json({ report: report ? { id: 'report', week_start: '2026-10-26', week_end: '2026-11-01', analysis_json: { summary: { title: 'Your weekly business update', subtitle: 'A summary shared by your team.' }, kpis: [{ id: 'calls', label: 'Calls answered', value: 42, unit: null, changePercent: 12 }] } } : null }); }
-      if (url.pathname === '/api/client/reports') return json({ reports: report ? [{ id: 'file', file_name: 'Weekly business report.pdf', created_at: '2026-11-02', download_url: '/test-report.pdf' }] : [] });
+      if (url.pathname === '/api/client/reports') return json({ reports: report ? [{ id: 'file', file_name: 'Weekly business report.pdf', created_at: '2026-11-02', download_url: '/test-report.pdf' }, ...(newFile ? [{ id: 'csv', file_name: 'Visits.csv', created_at: '2026-11-03', download_url: '/test-visits.csv' }] : [])] : [] });
       if (url.pathname === '/test-report.pdf') return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF' });
       if (url.pathname === '/api/client/website') return json({ websiteUrl: null });
       if (url.pathname === '/api/client/voice-agent/analytics') return failed ? json({ error: 'test outage' }, 503) : json({ connected: false });
@@ -50,6 +51,16 @@ const { defaultFeatures } = require('./load-ts.cjs')()('lib/client-controls.ts')
     await page.getByRole('heading', { name: 'Reports & files', exact: true }).waitFor();
     const download = page.getByRole('link', { name: 'Download', exact: true });
     assert.equal(await download.getAttribute('href'), '/test-report.pdf');
+    await page.getByRole('button', { name: 'Notification inbox, 1 unread' }).click();
+    const inbox = page.getByRole('dialog', { name: 'Notification inbox' });
+    await inbox.getByRole('button', { name: 'Mark all as read (1)' }).click();
+    await inbox.getByRole('button', { name: 'Close notification inbox' }).click();
+    newFile = true;
+    await page.getByRole('button', { name: 'Refresh workspace' }).click();
+    await page.getByRole('button', { name: 'Notification inbox, 1 unread' }).click();
+    assert.equal(await inbox.getByRole('link', { name: 'Visits.csv' }).getAttribute('href'), '/test-visits.csv');
+    await page.keyboard.press('Escape');
+    await page.getByText('Visits.csv', { exact: true }).filter({ visible: true }).waitFor();
     assert.equal((await page.request.get(root + '/api/client/weekly-analysis')).status(), 200); // Real route + isolated database boundary.
     await more().click();
     await page.getByRole('dialog').getByRole('link', { name: 'Team support' }).click();
@@ -101,6 +112,7 @@ const { defaultFeatures } = require('./load-ts.cjs')()('lib/client-controls.ts')
     await page.getByRole('button', { name: 'Refresh workspace' }).click();
     await page.getByRole('heading', { name: 'Your first report is on its way' }).waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.client-mobile-nav').getByRole('link', { name: 'Reports & files' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /Notification inbox/ }).count(), 0);
     await page.goto(root + '/client/dashboard#reports', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'This section is unavailable' }).waitFor();
     await page.emulateMedia({ reducedMotion: 'reduce' });
