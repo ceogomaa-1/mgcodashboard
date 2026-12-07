@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { featureAllowed, featureForPath, featureForView, type ClientFeature, type DashboardSettings } from "@/lib/client-controls";
+import type { SharedReport } from "@/lib/client-report-files";
 import type { WorkspaceClient } from "./client-workspace";
 
 export type WorkspaceData = {
@@ -10,7 +11,8 @@ export type WorkspaceData = {
   settings: DashboardSettings;
   integration: { retell_connected: boolean; google_calendar_connected: boolean; google_calendar_embed_url: string | null; google_calendar_id: string | null; restaurant_menu_url: string | null };
 };
-type AccessContext = { data: WorkspaceData | null; error: string; loading: boolean; refresh: () => Promise<void>; allowed: (feature: ClientFeature) => boolean };
+type ReportFeed = { clientId: string; reports: SharedReport[]; error: string };
+type AccessContext = { reportFeed: ReportFeed | null; data: WorkspaceData | null; error: string; loading: boolean; refresh: () => Promise<void>; allowed: (feature: ClientFeature) => boolean };
 const Context = createContext<AccessContext | null>(null);
 export function useClientAccess() {
   const value = useContext(Context);
@@ -44,7 +46,30 @@ export function ClientAccessProvider({ children }: { children: ReactNode }) {
     return () => { clearInterval(timer); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
   }, [refresh]);
   const allowed = (feature: ClientFeature) => Boolean(data && featureAllowed(data.settings, feature, data.client.industry));
-  return <Context.Provider value={{ data, error, loading, refresh, allowed }}>{children}</Context.Provider>;
+  const [feed, setFeed] = useState<ReportFeed | null>(null);
+  useEffect(() => {
+    if (!data || !featureAllowed(data.settings, "reports", data.client.industry)) {
+      setFeed(null);
+      return;
+    }
+    const clientId = data.client.id;
+    const controller = new AbortController();
+    async function fetchReports() {
+      try {
+        const res = await fetch("/api/client/reports", { cache: "no-store", signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const { reports } = await res.json();
+        if (!Array.isArray(reports)) throw new Error();
+        if (!controller.signal.aborted) setFeed({ clientId, reports, error: "" });
+      } catch {
+        if (!controller.signal.aborted) setFeed({ clientId, reports: [], error: "Shared files could not be loaded. Refresh to try again." });
+      }
+    }
+    void fetchReports();
+    return () => controller.abort();
+  }, [data]);
+  const reportFeed = allowed("reports") && feed?.clientId === data?.client.id ? feed : null;
+  return <Context.Provider value={{ data, error, loading, refresh, allowed, reportFeed }}>{children}</Context.Provider>;
 }
 export function ClientAccessGate({ children }: { children: ReactNode }) {
   const { data, error, loading, refresh, allowed } = useClientAccess();

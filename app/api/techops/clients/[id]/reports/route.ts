@@ -2,41 +2,8 @@ import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { requireTechOps } from "@/lib/auth/access";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-
-const BUCKET = "client-reports";
-const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
-
-function safeFileName(name: string) {
-  return name.replace(/[^a-zA-Z0-9._-]+/g, "-");
-}
-
-function allowedFile(file: File) {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith(".pdf")) return true;
-  return file.type.startsWith("image/");
-}
-
-async function ensureBucket() {
-  const { data: buckets, error: listErr } = await supabaseAdmin.storage.listBuckets();
-  if (listErr) throw new Error(listErr.message);
-
-  const exists = (buckets || []).some((bucket) => bucket.name === BUCKET);
-  if (exists) return;
-
-  const { error: createErr } = await supabaseAdmin.storage.createBucket(BUCKET, {
-    public: false,
-    fileSizeLimit: `${MAX_FILE_SIZE_BYTES}`,
-    allowedMimeTypes: ["application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif"],
-  });
-
-  if (
-    createErr &&
-    !/already exists/i.test(createErr.message) &&
-    !/duplicate/i.test(createErr.message)
-  ) {
-    throw new Error(createErr.message);
-  }
-}
+import { REPORT_BUCKET, REPORT_SIZE_LIMIT, reportMimeType } from "@/lib/client-report-files";
+import { ensureReportBucket } from "@/lib/client-report-storage";
 
 export async function GET(
   _req: Request,
@@ -77,56 +44,26 @@ export async function POST(
     return NextResponse.json({ error: "At least one file is required." }, { status: 400 });
   }
 
-  try {
-    await ensureBucket();
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to initialize storage.";
-    return NextResponse.json({ error: message }, { status: 500 });
+  const uploads = validFiles.map(file => ({ file, mime: reportMimeType(file.name, file.type) }));
+  for (const { file, mime } of uploads) {
+    if (!mime || file.size < 1 || file.size > REPORT_SIZE_LIMIT) {
+      return NextResponse.json({ error: `Choose a nonempty CSV, PDF or supported image up to 25 MB: ${file.name}` }, { status: 400 });
+    }
   }
-
-  const inserts: Array<{
-    client_id: string;
-    file_path: string;
-    file_name: string;
-    mime_type: string | null;
-    size_bytes: number;
-    uploaded_by_user_id: string;
-  }> = [];
-
-  for (const file of validFiles) {
-    if (!allowedFile(file)) {
-      return NextResponse.json(
-        { error: `Unsupported file type: ${file.name}. Allowed: PDF or images.` },
-        { status: 400 }
-      );
+  const bucketError = await ensureReportBucket();
+  if (bucketError) return NextResponse.json({ error: "File storage is temporarily unavailable." }, { status: 503 });
+  const bucket = supabaseAdmin.storage.from(REPORT_BUCKET);
+  const inserts = [];
+  for (const { file, mime } of uploads) {
+    const name = file.name.replace(/[^a-zA-Z0-9._-]+/g, "-");
+    const path = `${clientId}/${randomUUID()}-${name}`;
+    const upload = await bucket.upload(path, await file.arrayBuffer(), { contentType: mime!, upsert: false });
+    if (upload.error) {
+      if (inserts.length) await bucket.remove(inserts.map(row => row.file_path));
+      return NextResponse.json({ error: upload.error.message }, { status: 500 });
     }
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: `File too large: ${file.name}. Max is 25MB.` },
-        { status: 400 }
-      );
-    }
-
-    const path = `${clientId}/${Date.now()}-${randomUUID()}-${safeFileName(file.name)}`;
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const { error: uploadErr } = await supabaseAdmin.storage.from(BUCKET).upload(path, buffer, {
-      contentType: file.type || undefined,
-      upsert: false,
-    });
-    if (uploadErr) {
-      return NextResponse.json({ error: uploadErr.message }, { status: 500 });
-    }
-
-    inserts.push({
-      client_id: clientId,
-      file_path: path,
-      file_name: file.name,
-      mime_type: file.type || null,
-      size_bytes: file.size,
-      uploaded_by_user_id: auth.auth.userId,
-    });
+    inserts.push({ client_id: clientId, file_path: path, file_name: file.name,
+      mime_type: mime, size_bytes: file.size, uploaded_by_user_id: auth.auth.userId });
   }
 
   const { data, error } = await supabaseAdmin
@@ -134,6 +71,11 @@ export async function POST(
     .insert(inserts)
     .select("id,client_id,file_name,mime_type,size_bytes,created_at");
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // Only discard objects if Postgres explicitly rejected the insert. An
+    // interrupted response can arrive after a successful commit.
+    if (/^[0-9A-Z]{5}$/.test(error.code)) await bucket.remove(inserts.map(row => row.file_path));
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
   return NextResponse.json({ ok: true, reports: data || [] }, { status: 200 });
 }

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { clientHome, clientTools, clientViews, type ClientView } from "@/lib/client-workspace";
+import { ClientReportInbox } from "./client-report-inbox";
 import { RueClientPortal } from "./jarvis-client-portal";
 
 export type WorkspaceClient = { id: string; business_name: string | null; owner_email: string | null; industry: string | null; status: string | null };
@@ -150,7 +151,7 @@ export function ClientWorkspaceChrome({ account, menuUrl }: { account?: Workspac
         <button type="button" className="client-icon-button" onClick={refreshWorkspace} aria-label="Refresh workspace" title="Refresh">
           <RefreshCw size={16} className={refreshing ? "client-spin" : undefined} />
         </button>
-        {allowed("support") ? <Link href="/client/dashboard#support" onClick={e => follow(e, "/client/dashboard#support")} className="client-icon-button" aria-label="Team support" title="Team support">
+        {client && allowed("reports") ? <ClientReportInbox key={client.id} clientId={client.id} /> : allowed("support") ? <Link href="/client/dashboard#support" onClick={e => follow(e, "/client/dashboard#support")} className="client-icon-button" aria-label="Team support" title="Team support">
           <Bell size={16} />
           {data?.settings.frozen ? <span className="client-icon-dot" /> : null}
         </Link> : null}
